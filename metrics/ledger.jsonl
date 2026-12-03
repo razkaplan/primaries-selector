@@ -1,0 +1,4 @@
+{"at":"2026-12-03T15:14:30Z","actor":"claude-session","action":"brightdata.datasets.trigger","dataset":"x-posts","inputs":1,"records":6,"note":"pipeline validation, netanyahu profile"}
+{"at":"2026-12-03T15:14:30Z","actor":"claude-session","action":"brightdata.datasets.trigger","dataset":"x-profiles","inputs":12,"records":12,"note":"participant handle verification for live feed"}
+{"at":"2026-12-03T15:14:30Z","actor":"claude-session","action":"brightdata.datasets.trigger","dataset":"x-posts","inputs":12,"records":52,"note":"first live-feed collection cycle (scripts/live-run.mjs)"}
+{"at":"2026-12-03T15:14:30Z","actor":"live-collect","action":"schedule.created","cadence":"*/20min","note":"Vercel Schedule live-collect; ~36 x-posts triggers/day of 12 profiles each until stopped via scripts/live-toggle.mjs"}

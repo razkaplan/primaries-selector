@@ -47,6 +47,12 @@ function windowStart(latest: string | null, days: number): string {
 
 const CARDS = [
   {
+    href: "/live",
+    emoji: "🔴",
+    title: "הרכבת הממשלה בשידור חי",
+    blurb: "הציוצים של כל השחקנים במו\"מ והכותרות מארבעה כלי תקשורת, מתעדכן כל 20 דקות. עם RSS.",
+  },
+  {
     href: "/knesset/lists",
     emoji: "📋",
     title: "רשימות המועמדים",

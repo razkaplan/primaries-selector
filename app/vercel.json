@@ -1,0 +1,10 @@
+{
+  "$schema": "https://openapi.vercel.sh/vercel.json",
+  "schedules": {
+    "live-collect": {
+      "schedule": "*/20 * * * *",
+      "path": "/api/live/collect",
+      "requestMethod": "GET"
+    }
+  }
+}
