@@ -8,8 +8,11 @@ export async function GET() {
   // Edited items only: dry attributed facts instead of raw headlines and spin.
   const edited = feed.items
     .filter((it: { edit?: { keep: boolean } }) => it.edit?.keep)
-    .map((it: { edit?: { facts: string }; kind: string; title?: string; text?: string }) => ({
+    .map((it: { edit?: { facts: string }; kind: string; sourceName?: string }) => ({
       ...it,
+      // The facts line is already attributed, so no author prefix is needed.
+      kind: "news",
+      sourceName: it.kind === "post" ? "ציוץ" : it.sourceName,
       title: it.edit!.facts,
       text: it.edit!.facts,
     }));
