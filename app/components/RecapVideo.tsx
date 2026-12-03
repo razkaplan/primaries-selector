@@ -1,44 +1,31 @@
 "use client";
 
-/* The five-day coalition recap as a deterministic 3D film: 120 seat cubes
- * choreographed with three.js, photo cutouts of the protagonists, circle-wipe
- * transitions, Hebrew captions. Pure function of time: window.__seek(s)
- * renders the exact frame, so scripts/render_video.mjs can capture it frame
- * by frame (VIEWPORT=1280x720). Scene lengths come from the narration
- * durations (?d=..., seconds). */
+/* The five-day coalition drama as a viral paper-cut collage reel (1080x1920):
+ * photo stickers with torn white borders, stop-motion wobble, slamming stamps,
+ * paper-scrap headlines and torn-sheet scene transitions. Deterministic:
+ * window.__seek(s) renders the exact frame for scripts/render_video.mjs.
+ * Scene lengths come from the narration durations (?d=..., seconds). */
 
 import { useEffect, useRef, useState } from "react";
-import * as THREE from "three";
 
-const W = 1280;
-const H = 720;
+const W = 1080;
+const H = 1920;
 const LEAD_IN = 0.5;
 const GAP = 0.7;
-const TAIL = 1.2;
-const DEFAULT_D = [10.2, 13.6, 12.4, 8.1, 15.7, 12.5];
+const TAIL = 1.0;
+const DEFAULT_D = [9.6, 11.6, 9.7, 7.5, 12.0, 13.2];
 
 const PAPER = "#faf6ee";
 const INK = "#1c1832";
 const SOFT = "#55506e";
-const CORAL = "#d63352";
+const CORAL = "#ff4d6d";
+const RED = "#d63352";
 const BRAND = "#5a31f4";
 const SUN = "#ffc53d";
 const TEAL = "#0e8f7f";
 const VIOLET = "#7c5cff";
 const BLUE = "#4a6bdb";
 const GREEN = "#2e9e5b";
-
-// Blocs, laid out right to left around the hemicycle. Change-bloc parties are
-// teal, B'Yachad violet so its split reads instantly, Netanyahu's bloc blue.
-const GROUPS: { key: string; n: number; color: number }[] = [
-  { key: "netanyahu", n: 53, color: 0x4a6bdb },
-  { key: "raam", n: 8, color: 0x27835a },
-  { key: "joint", n: 11, color: 0x2e9e5b },
-  { key: "dem", n: 8, color: 0x15a596 },
-  { key: "yb", n: 7, color: 0x15a596 },
-  { key: "byachad", n: 12, color: 0x7c5cff },
-  { key: "yashar", n: 21, color: 0x0e8f7f },
-];
 
 const clamp = (x: number, a = 0, b = 1) => Math.min(b, Math.max(a, x));
 const easeOut = (x: number) => 1 - Math.pow(1 - clamp(x), 3);
@@ -48,59 +35,40 @@ const easeInOut = (x: number) => {
 };
 const backOut = (x: number) => {
   const c = clamp(x);
-  const k = 1.70158;
+  const k = 1.95;
   return 1 + (k + 1) * Math.pow(c - 1, 3) + k * Math.pow(c - 1, 2);
+};
+/** Slam: starts huge, lands with a thud. */
+const slam = (x: number) => {
+  const c = clamp(x);
+  return 2.6 - 1.6 * easeOut(c);
 };
 const lerp = (a: number, b: number, p: number) => a + (b - a) * p;
 
-interface Seat {
-  group: string;
-  gi: number;
-  home: [number, number, number];
+const srand = (seed: number) => {
+  const x = Math.sin(seed * 999.173) * 43758.5453;
+  return x - Math.floor(x);
+};
+
+/** Stop-motion wobble, stepped at 8fps. */
+function wob(seed: number, t: number, rot = 2.4, px = 4) {
+  const f = Math.floor(t * 8);
+  return {
+    r: (srand(seed + f * 1.7) - 0.5) * 2 * rot,
+    x: (srand(seed * 3.1 + f) - 0.5) * 2 * px,
+    y: (srand(seed * 7.3 + f) - 0.5) * 2 * px,
+  };
 }
 
-/** Hemicycle slots, sorted by angle so groups form wedges. */
-function buildSeats(): Seat[] {
-  const rows = [
-    { r: 6, n: 14 },
-    { r: 7.1, n: 16 },
-    { r: 8.2, n: 18 },
-    { r: 9.3, n: 20 },
-    { r: 10.4, n: 24 },
-    { r: 11.5, n: 28 },
-  ];
-  const slots: { a: number; r: number }[] = [];
-  for (const { r, n } of rows) {
-    for (let i = 0; i < n; i++) {
-      const a = 0.12 + ((Math.PI - 0.24) * i) / (n - 1);
-      slots.push({ a, r });
-    }
-  }
-  slots.sort((p, q) => p.a - q.a || p.r - q.r);
-  const seats: Seat[] = [];
-  let k = 0;
-  for (const g of GROUPS) {
-    for (let i = 0; i < g.n; i++, k++) {
-      const { a, r } = slots[k];
-      seats.push({ group: g.key, gi: i, home: [Math.cos(a) * r, 0, -4 - Math.sin(a) * r] });
-    }
-  }
-  return seats;
-}
-
-/** 3-wide block grid position for the i-th cube of a group. */
-function grid(i: number, cx: number, cz: number, cols = 3, gap = 1.05): [number, number, number] {
-  const col = i % cols;
-  const row = Math.floor(i / cols) % cols;
-  const layer = Math.floor(i / (cols * cols));
-  return [cx + (col - (cols - 1) / 2) * gap, 0.55 + row * gap, cz + layer * gap];
-}
-
-/** 8-wide wall position for the i-th cube of the 48-block. */
-function wall(i: number, cx = 0, cz = -8): [number, number, number] {
-  const col = i % 8;
-  const row = Math.floor(i / 8);
-  return [cx + (col - 3.5) * 1.1, 0.55 + row * 1.1, cz];
+/** Jagged torn-paper polygon (percent clip-path). */
+function torn(seed: number, teeth = 11, rough = 3.5): string {
+  const pts: string[] = [];
+  const j = (s: number) => (srand(seed + s) * rough).toFixed(2);
+  for (let i = 0; i <= teeth; i++) pts.push(`${((i / teeth) * 100).toFixed(1)}% ${j(i)}%`);
+  for (let i = 1; i <= teeth; i++) pts.push(`${(100 - Number(j(i + 20))).toFixed(2)}% ${((i / teeth) * 100).toFixed(1)}%`);
+  for (let i = teeth - 1; i >= 0; i--) pts.push(`${((i / teeth) * 100).toFixed(1)}% ${(100 - Number(j(i + 40))).toFixed(2)}%`);
+  for (let i = teeth - 1; i >= 1; i--) pts.push(`${j(i + 60)}% ${((i / teeth) * 100).toFixed(1)}%`);
+  return `polygon(${pts.join(",")})`;
 }
 
 function timeline(d: number[]) {
@@ -113,316 +81,258 @@ function timeline(d: number[]) {
   return { scenes, duration: t + TAIL };
 }
 
-const CAPTIONS = [
-  { date: "דצמבר 2026", title: "37 ימים בלי ממשלה", sub: "חמישה ימים שטלטלו את המשא ומתן" },
-  { date: "29.11", title: "מגעי האחדות קרסו", sub: "רוטציה שבה נתניהו נשאר עד סיום המתיחות עם איראן? בגוש איזנקוט סירבו" },
-  { date: "1.12", title: "הסכם ישר-ביחד", sub: "48 מנדטים חתומים. חסרים 13 ל-61, דרך רע\"מ ויהדות התורה" },
-  { date: "2.12", title: "בנט מציב קו אדום", sub: "ביחד לא תתמוך בממשלת מיעוט שנשענת על הרשימה המשותפת" },
-  { date: "3.12", title: "הפוטש בביחד", sub: "שישה ח\"כים ממשיכים במו\"מ בלי בנט. בנט: \"אני נשאר\"" },
-  { date: "6.12", title: "קו הסיום", sub: "המנדט פג, ארכה אפשרית עד 20.12" },
-];
-
 const DAYS = ["29.11", "1.12", "2.12", "3.12", "6.12"];
 const SCENE_DAY = [-1, 0, 1, 2, 3, 4];
-const WIPE_COLORS = [BRAND, CORAL, VIOLET, SUN, INK, TEAL];
-const WIPE_AT: [number, number][] = [
-  [78, 22],
-  [12, 80],
-  [85, 75],
-  [15, 18],
-  [50, 85],
-  [50, 50],
+const TEAR_COLORS = [VIOLET, RED, SUN, INK, TEAL, BRAND];
+
+const CAPTIONS: { date: string; lines: [string, string?] }[] = [
+  { date: "5 ימים", lines: ["המפלגה של בנט", "זרקה את בנט"] },
+  { date: "29.11", lines: ["האחדות קרסה", "נתניהו רצה להישאר. איזנקוט: לא"] },
+  { date: "1.12", lines: ["48 ביד", "חסרים 13 ל-61"] },
+  { date: "2.12", lines: ["הקו האדום של בנט", "לא נשענים על המשותפת"] },
+  { date: "3.12", lines: ["פוטש בביחד", "שישה ממשיכים בלעדיו"] },
+  { date: "6.12", lines: ["השעון מתקתק", "המפתח אצל הרבנים"] },
 ];
 
-interface Cut {
-  img: string;
+/* ------------------------------------------------------------------ pieces */
+
+function Sticker({
+  src,
+  name,
+  x,
+  y,
+  w,
+  rot = 0,
+  seed,
+  t,
+  p,
+  beat,
+  gray = 0,
+  fall = 0,
+  nameBg = "#ffffff",
+}: {
+  src: string;
   name: string;
-  ring: string;
-  x: number; // center, px
+  x: number;
   y: number;
-  size: number;
-  enter: number; // p at which it pops in
-  exit?: number;
-  from: "left" | "right" | "top" | "bottom";
-  tilt?: number;
-  fall?: boolean; // Bennett's drop in the putsch scene
-  grayAfter?: number;
+  w: number;
+  rot?: number;
+  seed: number;
+  t: number;
+  p: number;
+  beat: number;
+  gray?: number;
+  fall?: number;
+  nameBg?: string;
+}) {
+  const q = backOut(clamp((p - beat) / 0.1));
+  if (q <= 0.001) return null;
+  const wb = wob(seed, t);
+  const fx = fall * -420;
+  const fy = fall * 620;
+  const fr = fall * -38;
+  return (
+    <div
+      style={{
+        position: "absolute",
+        left: x - w / 2,
+        top: y - w / 2,
+        width: w,
+        transform: `translate(${wb.x + fx}px, ${wb.y + fy}px) rotate(${rot + wb.r + fr}deg) scale(${Math.max(q, 0.001)})`,
+        filter: `grayscale(${gray})`,
+        zIndex: 5,
+      }}
+    >
+      <div
+        style={{
+          background: "#ffffff",
+          padding: 14,
+          clipPath: torn(seed, 12, 3),
+          boxShadow: "0 18px 30px rgba(28,24,50,.28)",
+        }}
+      >
+        {/* eslint-disable-next-line @next/next/no-img-element */}
+        <img src={src} alt={name} style={{ width: "100%", display: "block" }} />
+      </div>
+      <div
+        style={{
+          position: "absolute",
+          bottom: -16,
+          right: "50%",
+          transform: `translateX(50%) rotate(${wb.r * 0.6 - 2}deg)`,
+          background: nameBg,
+          color: INK,
+          clipPath: torn(seed + 9, 8, 7),
+          padding: "8px 22px 10px",
+          fontWeight: 900,
+          fontSize: 30,
+          whiteSpace: "nowrap",
+          boxShadow: "0 8px 16px rgba(28,24,50,.25)",
+        }}
+      >
+        {name}
+      </div>
+    </div>
+  );
 }
 
-const P = (id: string) => `/people/${id}.jpg`;
-
-const CUTS: Cut[][] = [
-  [
-    { img: P("gadi_eisenkot"), name: "גדי איזנקוט", ring: TEAL, x: 640, y: 300, size: 230, enter: 0.1, from: "bottom" },
-    { img: P("netanyahu"), name: "בנימין נתניהו", ring: BLUE, x: 390, y: 350, size: 180, enter: 0.2, from: "left", tilt: -7 },
-    { img: P("naftalibennett"), name: "נפתלי בנט", ring: VIOLET, x: 890, y: 350, size: 180, enter: 0.3, from: "right", tilt: 7 },
-  ],
-  [
-    { img: P("netanyahu"), name: "בנימין נתניהו", ring: BLUE, x: 330, y: 290, size: 260, enter: 0.06, from: "left", tilt: -6 },
-    { img: P("gadi_eisenkot"), name: "גדי איזנקוט", ring: TEAL, x: 950, y: 290, size: 260, enter: 0.14, from: "right", tilt: 6 },
-  ],
-  [
-    { img: P("gadi_eisenkot"), name: "גדי איזנקוט", ring: TEAL, x: 985, y: 280, size: 230, enter: 0.08, from: "right" },
-    { img: P("yairlapid"), name: "יאיר לפיד", ring: VIOLET, x: 320, y: 240, size: 165, enter: 0.22, from: "left", tilt: -6 },
-    { img: P("naftalibennett"), name: "נפתלי בנט", ring: VIOLET, x: 255, y: 430, size: 165, enter: 0.3, from: "left", tilt: 5 },
-  ],
-  [
-    { img: P("naftalibennett"), name: "נפתלי בנט", ring: CORAL, x: 930, y: 290, size: 280, enter: 0.07, from: "right", tilt: 4 },
-    { img: P("AyOdeh".toLowerCase()), name: "איימן עודה", ring: GREEN, x: 290, y: 320, size: 200, enter: 0.2, from: "left", tilt: -5, grayAfter: 0.55 },
-  ],
-  [
-    { img: P("naftalibennett"), name: "נפתלי בנט", ring: VIOLET, x: 640, y: 280, size: 250, enter: 0.05, from: "top", fall: true },
-    { img: P("yairlapid"), name: "יאיר לפיד", ring: VIOLET, x: 1000, y: 330, size: 180, enter: 0.52, from: "right", tilt: 6 },
-    { img: P("gadi_eisenkot"), name: "גדי איזנקוט", ring: TEAL, x: 240, y: 330, size: 180, enter: 0.62, from: "left", tilt: -6 },
-  ],
-  [
-    { img: P("isaac_herzog"), name: "יצחק הרצוג, הנשיא", ring: INK, x: 420, y: 280, size: 190, enter: 0.08, exit: 0.5, from: "left", tilt: -5 },
-    { img: P("gadi_eisenkot"), name: "גדי איזנקוט", ring: TEAL, x: 860, y: 280, size: 190, enter: 0.16, exit: 0.5, from: "right", tilt: 5 },
-  ],
-];
-
-function cutStyle(c: Cut, p: number, t: number, i: number): React.CSSProperties {
-  const q = backOut(clamp((p - c.enter) / 0.14));
-  const gone = c.exit != null ? easeInOut(clamp((p - c.exit) / 0.12)) : 0;
-  const off = (1 - easeOut(clamp((p - c.enter) / 0.14))) * 160;
-  let dx = c.from === "left" ? -off : c.from === "right" ? off : 0;
-  let dy = c.from === "top" ? -off : c.from === "bottom" ? off : 0;
-  let rot = (c.tilt ?? 0) * q;
-  let gray = 0;
-  const fp = c.fall ? easeInOut(clamp((p - 0.4) / 0.42)) : 0;
-  if (c.fall) {
-    dx -= fp * 330;
-    dy += fp * 210;
-    rot -= fp * 24;
-    gray = fp;
-  }
-  if (c.grayAfter != null) gray = easeInOut(clamp((p - c.grayAfter) / 0.2));
-  const float = Math.sin(t * 1.5 + i * 2.1) * 5 * q;
-  return {
-    position: "absolute",
-    left: c.x - c.size / 2,
-    top: c.y - c.size / 2,
-    width: c.size,
-    textAlign: "center",
-    opacity: Math.max(0, Math.min(q * 1.2, 1) - gone - gray * 0.35),
-    transform: `translate(${dx}px, ${dy + float + gone * 120}px) rotate(${rot}deg) scale(${Math.max(q, 0.001)})`,
-    filter: `grayscale(${gray}) drop-shadow(0 14px 24px rgba(28,24,50,.25))`,
-  };
+function Scrap({
+  text,
+  x,
+  y,
+  rot = 0,
+  bg = "#ffffff",
+  color = INK,
+  size = 40,
+  seed,
+  t,
+  p,
+  beat,
+  from = "right",
+}: {
+  text: string;
+  x: number;
+  y: number;
+  rot?: number;
+  bg?: string;
+  color?: string;
+  size?: number;
+  seed: number;
+  t: number;
+  p: number;
+  beat: number;
+  from?: "left" | "right" | "top";
+}) {
+  const q = backOut(clamp((p - beat) / 0.09));
+  if (q <= 0.001) return null;
+  const wb = wob(seed, t, 1.6, 3);
+  const off = (1 - easeOut(clamp((p - beat) / 0.09))) * 300;
+  const dx = from === "left" ? -off : from === "right" ? off : 0;
+  const dy = from === "top" ? -off : 0;
+  return (
+    <div
+      style={{
+        position: "absolute",
+        left: x,
+        top: y,
+        transform: `translate(calc(-50% + ${dx + wb.x}px), ${dy + wb.y}px) rotate(${rot + wb.r}deg) scale(${q})`,
+        background: bg,
+        color,
+        clipPath: torn(seed, 10, 6),
+        padding: "14px 34px 18px",
+        fontFamily: "var(--font-display)",
+        fontSize: size,
+        whiteSpace: "nowrap",
+        boxShadow: "0 12px 22px rgba(28,24,50,.25)",
+        zIndex: 8,
+      }}
+    >
+      {text}
+    </div>
+  );
 }
+
+function Stamp({
+  text,
+  x,
+  y,
+  rot = -8,
+  color = RED,
+  size = 110,
+  p,
+  beat,
+}: {
+  text: string;
+  x: number;
+  y: number;
+  rot?: number;
+  color?: string;
+  size?: number;
+  p: number;
+  beat: number;
+}) {
+  const q = clamp((p - beat) / 0.07);
+  if (q <= 0.001) return null;
+  const s = slam(q);
+  return (
+    <div
+      style={{
+        position: "absolute",
+        left: x,
+        top: y,
+        transform: `translate(-50%, -50%) rotate(${rot}deg) scale(${s})`,
+        opacity: Math.min(q * 3, 1),
+        border: `10px solid ${color}`,
+        color,
+        padding: "6px 34px 14px",
+        fontFamily: "var(--font-display)",
+        fontSize: size,
+        lineHeight: 1,
+        whiteSpace: "nowrap",
+        background: "rgba(250,246,238,.75)",
+        boxShadow: q > 0.9 ? "0 10px 30px rgba(214,51,82,.25)" : "none",
+        zIndex: 20,
+      }}
+    >
+      {text}
+    </div>
+  );
+}
+
+/** Small violet paper person for the six rebels. */
+function PaperPerson({ x, y, seed, t, p, beat, scale = 1 }: { x: number; y: number; seed: number; t: number; p: number; beat: number; scale?: number }) {
+  const q = backOut(clamp((p - beat) / 0.1));
+  if (q <= 0.001) return null;
+  const wb = wob(seed, t, 3.5, 3);
+  const march = Math.sin(Math.floor(t * 8) * 1.4 + seed) * 4;
+  return (
+    <svg
+      width={120 * scale}
+      height={160 * scale}
+      viewBox="0 0 120 160"
+      style={{
+        position: "absolute",
+        left: x - 60 * scale,
+        top: y - 80 * scale + march,
+        transform: `rotate(${wb.r}deg) scale(${q})`,
+        filter: "drop-shadow(0 10px 14px rgba(28,24,50,.3))",
+        zIndex: 6,
+      }}
+    >
+      <circle cx="60" cy="38" r="30" fill="#fff" />
+      <circle cx="60" cy="38" r="24" fill={VIOLET} />
+      <path d="M22 158 L36 76 Q60 62 84 76 L98 158 Z" fill="#fff" />
+      <path d="M30 152 L42 82 Q60 70 78 82 L90 152 Z" fill={VIOLET} />
+    </svg>
+  );
+}
+
+/* ---------------------------------------------------------------- the film */
 
 export default function RecapVideo() {
-  const mountRef = useRef<HTMLDivElement>(null);
   const [t, setT] = useState(0);
   const [scale, setScale] = useState(1);
   const [d, setD] = useState<number[]>(DEFAULT_D);
-  const { scenes, duration } = timeline(d);
+  const tlRef = useRef(timeline(DEFAULT_D));
+  const { scenes } = tlRef.current;
 
   useEffect(() => {
-    const mount = mountRef.current;
-    if (!mount) return;
-    const renderer = new THREE.WebGLRenderer({ antialias: true, preserveDrawingBuffer: true });
-    renderer.setPixelRatio(1);
-    renderer.setSize(W, H);
-    mount.appendChild(renderer.domElement);
-
-    const scene = new THREE.Scene();
-    scene.background = new THREE.Color(PAPER);
-    scene.fog = new THREE.Fog(PAPER, 26, 46);
-    const camera = new THREE.PerspectiveCamera(42, W / H, 0.1, 100);
-
-    scene.add(new THREE.AmbientLight(0xffffff, 0.85));
-    const sun = new THREE.DirectionalLight(0xfff2d8, 1.6);
-    sun.position.set(6, 14, 8);
-    scene.add(sun);
-    const fill = new THREE.DirectionalLight(0xdcd4ff, 0.7);
-    fill.position.set(-8, 6, -4);
-    scene.add(fill);
-
-    const floor = new THREE.Mesh(
-      new THREE.CircleGeometry(30, 64),
-      new THREE.MeshStandardMaterial({ color: 0xf1ead9, roughness: 1 }),
-    );
-    floor.rotation.x = -Math.PI / 2;
-    floor.position.y = -0.46;
-    scene.add(floor);
-
-    const seats = buildSeats();
-    const geo = new THREE.BoxGeometry(0.82, 0.82, 0.82);
-    const cubes = seats.map((s) => {
-      const g = GROUPS.find((x) => x.key === s.group)!;
-      const mat = new THREE.MeshStandardMaterial({
-        color: g.color,
-        roughness: 0.38,
-        metalness: 0.08,
-        transparent: true,
-      });
-      const m = new THREE.Mesh(geo, mat);
-      scene.add(m);
-      return { m, mat, s };
-    });
-
-    const redWall = new THREE.Mesh(
-      new THREE.BoxGeometry(0.25, 5.2, 7.5),
-      new THREE.MeshStandardMaterial({ color: 0xd63352, transparent: true, opacity: 0 }),
-    );
-    scene.add(redWall);
-
-    const q0 = new URLSearchParams(location.search);
-    const dq = q0.get("d")?.split(",").map(Number);
+    const q = new URLSearchParams(location.search);
+    const dq = q.get("d")?.split(",").map(Number);
     const dd = dq && dq.length === DEFAULT_D.length && dq.every((x) => x > 0) ? dq : DEFAULT_D;
     setD(dd);
-    const tl = timeline(dd);
-
-    const seatPos = (c: (typeof cubes)[number], si: number, p: number, idx: number): void => {
-      const { s, m, mat } = c;
-      let pos = s.home;
-      let op = 1;
-      let sc = 1;
-      let rot = 0;
-
-      if (si === 0) {
-        const pp = easeOut(p * 2.4 - idx * 0.004);
-        pos = [s.home[0], lerp(14, 0, pp), s.home[2]];
-        op = pp;
-      } else if (si === 1) {
-        const inLikud = s.group === "netanyahu" && s.gi < 27;
-        const inYashar = s.group === "yashar";
-        if (inLikud || inYashar) {
-          const approach = easeInOut(clamp(p / 0.4));
-          const recoil = easeOut(clamp((p - 0.52) / 0.3));
-          const dir = inLikud ? -1 : 1;
-          const cx = lerp(lerp(dir * 7.5, dir * 2.2, approach), dir * 9.5, recoil);
-          const g = grid(s.gi, 0, -9);
-          pos = [g[0] + cx, g[1], g[2]];
-          rot = recoil * dir * 0.5;
-        } else {
-          op = 0.1;
-        }
-      } else if (si === 2 || si === 3) {
-        const in48 = ["yashar", "byachad", "dem", "yb"].includes(s.group);
-        const order =
-          s.group === "yashar" ? s.gi : s.group === "byachad" ? 21 + s.gi : s.group === "dem" ? 33 + s.gi : 41 + s.gi;
-        if (in48) {
-          if (si === 2) {
-            const pp = easeOut(clamp(p * 2.6 - order * 0.018));
-            const wp = wall(order);
-            pos = [lerp(s.home[0] * 1.6, wp[0], pp), lerp(10, wp[1], pp), lerp(s.home[2], wp[2], pp)];
-            op = Math.max(pp, 0.001);
-          } else {
-            const wp = wall(order);
-            pos = [wp[0] + 2.2, wp[1], wp[2]];
-          }
-        } else if (si === 3 && s.group === "joint") {
-          const approach = easeInOut(clamp(p / 0.38));
-          const back = easeOut(clamp((p - 0.6) / 0.35));
-          const g = grid(s.gi, 0, -8.5);
-          pos = [g[0] + lerp(lerp(-11, -5.6, approach), -12, back), g[1], g[2]];
-          op = 1 - back * 0.55;
-        } else {
-          op = 0.08;
-        }
-      } else if (si === 4) {
-        if (s.group === "byachad") {
-          const isBennett = s.gi === 0;
-          const rebel = s.gi >= 1 && s.gi <= 6;
-          const gather = easeInOut(clamp(p / 0.3));
-          const split = easeOut(clamp((p - 0.42) / 0.4));
-          const g0 = grid(s.gi, 0, -7.5);
-          let target = g0;
-          if (isBennett) target = [g0[0] - 7.5 * split, g0[1] + 0.6 * split, g0[2] + 2 * split];
-          else if (rebel) target = [g0[0] + 6.5 * split, g0[1], g0[2] - 1.5 * split];
-          const wp = wall(21 + s.gi);
-          pos = [lerp(wp[0] + 2.2, target[0], gather), lerp(wp[1], target[1], gather), lerp(wp[2], target[2], gather)];
-          sc = isBennett ? 1.3 : 1;
-          rot = isBennett ? split * 0.9 : 0;
-        } else if (s.group === "yashar") {
-          pos = grid(s.gi, 8.2, -10);
-          op = 0.55;
-        } else {
-          op = 0.06;
-        }
-      } else {
-        const back = easeInOut(clamp(p * 1.6));
-        pos = [s.home[0], lerp(2, 0, back), s.home[2]];
-        op = lerp(0.9, 0.3, clamp((p - 0.45) / 0.4)) * back + (1 - back) * 0.06;
-      }
-
-      m.position.set(pos[0], pos[1], pos[2]);
-      m.rotation.set(0, rot, rot * 0.4);
-      m.scale.setScalar(sc);
-      mat.opacity = op;
-      m.visible = op > 0.002;
-    };
-
-    const draw = (time: number) => {
-      let si = 0;
-      let p = 0;
-      for (let i = 0; i < tl.scenes.length; i++) {
-        const [a, b] = tl.scenes[i];
-        if (time >= a || i === 0) {
-          si = i;
-          p = clamp((time - a) / (b - a));
-        }
-      }
-      cubes.forEach((c, idx) => seatPos(c, si, p, idx));
-
-      redWall.visible = si === 3;
-      if (si === 3) {
-        const rise = easeOut(clamp((p - 0.3) / 0.25));
-        redWall.position.set(-3.8, lerp(-3, 2.2, rise), -8.5);
-        (redWall.material as THREE.MeshStandardMaterial).opacity = rise * 0.55;
-      }
-
-      const cam: Record<number, () => void> = {
-        0: () => {
-          const a = lerp(-0.5, 0.35, easeInOut(p));
-          camera.position.set(Math.sin(a) * 19, lerp(13, 8.5, easeInOut(p)), lerp(13, 11, p));
-          camera.lookAt(0, 0.5, -9);
-        },
-        1: () => {
-          camera.position.set(lerp(-2, 2, p), 5.5, 6.5);
-          camera.lookAt(0, 1.5, -9);
-        },
-        2: () => {
-          camera.position.set(lerp(6, -3, easeInOut(p)), lerp(4, 5.5, p), lerp(4, 2.5, p));
-          camera.lookAt(0, 3, -8);
-        },
-        3: () => {
-          camera.position.set(lerp(-9, -6, easeInOut(p)), 5, lerp(3, 1, p));
-          camera.lookAt(-2, 2, -8.5);
-        },
-        4: () => {
-          camera.position.set(lerp(1, 0, p), lerp(4.5, 3.6, easeInOut(p)), lerp(3.5, 0.5, easeInOut(p)));
-          camera.lookAt(0, 1.6, -7.5);
-        },
-        5: () => {
-          camera.position.set(0, lerp(6, 15, easeInOut(p)), lerp(10, 16, easeInOut(p)));
-          camera.lookAt(0, 0, -9);
-        },
-      };
-      cam[si]();
-      renderer.render(scene, camera);
-    };
-
+    tlRef.current = timeline(dd);
     const w = window as unknown as { __seek: (s: number) => void; __duration: number };
-    w.__seek = (s: number) => {
-      setT(s);
-      draw(s);
-    };
-    w.__duration = tl.duration;
-
+    w.__seek = (s: number) => setT(s);
+    w.__duration = tlRef.current.duration;
     const fit = () => setScale(Math.min(innerWidth / W, innerHeight / H));
     fit();
     addEventListener("resize", fit);
-    draw(0);
-
     let raf = 0;
-    if (!q0.has("render")) {
+    if (!q.has("render")) {
       const t0 = performance.now();
       const loop = () => {
-        const s = ((performance.now() - t0) / 1000) % tl.duration;
-        setT(s);
-        draw(s);
+        setT(((performance.now() - t0) / 1000) % tlRef.current.duration);
         raf = requestAnimationFrame(loop);
       };
       raf = requestAnimationFrame(loop);
@@ -430,10 +340,7 @@ export default function RecapVideo() {
     return () => {
       cancelAnimationFrame(raf);
       removeEventListener("resize", fit);
-      renderer.dispose();
-      mount.removeChild(renderer.domElement);
     };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   let si = 0;
@@ -445,122 +352,364 @@ export default function RecapVideo() {
       p = clamp((t - a) / (b - a));
     }
   }
-  const cap = CAPTIONS[si];
-  const endCard = si === 5 && p > 0.55;
-  const capO = Math.min(easeOut(p / 0.12), si === scenes.length - 1 ? 1 : 1 - easeInOut((p - 0.92) / 0.08));
 
-  // Circle wipe around each scene boundary: covers just before, reveals after.
-  let wipe: { color: string; r: number; cx: number; cy: number } | null = null;
+  // Punch-zoom: a small kick at each beat of the scene.
+  const BEATS: number[][] = [
+    [0.08, 0.38, 0.66],
+    [0.06, 0.3, 0.66],
+    [0.08, 0.34, 0.7],
+    [0.08, 0.5],
+    [0.05, 0.42, 0.72],
+    [0.06, 0.5],
+  ];
+  let punch = 1;
+  for (const b of BEATS[si]) {
+    if (p >= b) punch += 0.028 - 0.028 * easeOut(clamp((p - b) / 0.2));
+  }
+
+  const cap = CAPTIONS[si];
+  const capQ = backOut(clamp((p - 0.04) / 0.1));
+
+  // Torn-sheet transition around each boundary.
+  let tear: { color: string; y: number; flip: boolean } | null = null;
   for (let i = 1; i < scenes.length; i++) {
     const b = scenes[i][0];
-    const span = 0.62;
+    const span = 0.42;
     if (t > b - span && t < b + span) {
       const u = (t - (b - span)) / (2 * span);
-      const r = u < 0.5 ? easeInOut(u / 0.5) : 1 - easeInOut((u - 0.5) / 0.5);
-      const [cx, cy] = WIPE_AT[i % WIPE_AT.length];
-      wipe = { color: WIPE_COLORS[i % WIPE_COLORS.length], r: r * 155, cx, cy };
+      const flip = i % 2 === 0;
+      const y = u < 0.5 ? lerp(100, 0, easeInOut(u / 0.5)) : lerp(0, -115, easeInOut((u - 0.5) / 0.5));
+      tear = { color: TEAR_COLORS[i % TEAR_COLORS.length], y: flip ? -y : y, flip };
       break;
     }
   }
 
-  return (
-    <div style={{ width: "100vw", height: "100vh", overflow: "hidden", background: PAPER, display: "grid", placeItems: "center" }}>
-      <div style={{ width: W, height: H, transform: `scale(${scale})`, position: "relative", overflow: "hidden", background: PAPER }} dir="rtl">
-        <div ref={mountRef} style={{ position: "absolute", inset: 0 }} />
+  const endCard = si === 5 && p > 0.52;
+  const P = (id: string) => `/people/${id}.jpg`;
+  const halftone =
+    "radial-gradient(rgba(28,24,50,.05) 1.6px, transparent 1.6px)";
 
-        {/* photo cutouts of the protagonists */}
-        <div style={{ position: "absolute", inset: 0, overflow: "hidden" }}>
-          {CUTS[si].map((c, i) => (
-            <div key={si + c.img + i} style={cutStyle(c, p, t, i)}>
-              {/* eslint-disable-next-line @next/next/no-img-element */}
-              <img
-                src={c.img}
-                alt={c.name}
-                width={c.size}
-                height={c.size}
-                style={{
-                  width: c.size,
-                  height: c.size,
-                  borderRadius: "50%",
-                  border: `6px solid ${c.ring}`,
-                  boxShadow: "0 0 0 6px #ffffff",
-                  objectFit: "cover",
-                }}
-              />
+  return (
+    <div style={{ width: "100vw", height: "100vh", overflow: "hidden", background: PAPER, position: "relative" }}>
+      <div
+        style={{
+          width: W,
+          height: H,
+          position: "absolute",
+          left: "50%",
+          top: "50%",
+          transform: `translate(-50%, -50%) scale(${scale})`,
+          overflow: "hidden",
+          background: PAPER,
+        }}
+        dir="rtl"
+      >
+        {/* paper backdrop: halftone + big tinted torn sheets */}
+        <div style={{ position: "absolute", inset: 0, backgroundImage: halftone, backgroundSize: "26px 26px" }} />
+        <div
+          style={{
+            position: "absolute",
+            left: -60,
+            top: 420 + wob(3, t, 0, 6).y,
+            width: W + 120,
+            height: 760,
+            background: [SUN, BLUE, TEAL, RED, VIOLET, BRAND][si] + "22",
+            clipPath: torn(31 + si, 14, 4),
+            transform: `rotate(${si % 2 ? 2 : -2}deg)`,
+          }}
+        />
+
+        {/* collage stage with punch zoom */}
+        <div style={{ position: "absolute", inset: 0, transform: `scale(${punch})`, transformOrigin: "50% 42%" }}>
+          {si === 0 && (
+            <>
+              {/* ביחד banner tearing in two behind Bennett */}
+              {([0, 1] as const).map((half) => {
+                const tq = easeOut(clamp((p - 0.38) / 0.18));
+                const dir = half === 0 ? -1 : 1;
+                return (
+                  <div
+                    key={half}
+                    style={{
+                      position: "absolute",
+                      left: half === 0 ? 70 : 540,
+                      top: 560,
+                      width: 470,
+                      height: 230,
+                      background: VIOLET,
+                      clipPath: torn(77 + half, 12, 8),
+                      transform: `translate(${dir * tq * 150}px, ${tq * (half ? 90 : -40)}px) rotate(${dir * (4 + tq * 14)}deg)`,
+                      display: "grid",
+                      placeItems: "center",
+                      fontFamily: "var(--font-display)",
+                      fontSize: 150,
+                      color: "#fff",
+                      overflow: "hidden",
+                      zIndex: 2,
+                      boxShadow: "0 16px 30px rgba(28,24,50,.3)",
+                    }}
+                  >
+                    <span style={{ transform: `translateX(${half === 0 ? 115 : -115}px)` }}>ביחד</span>
+                  </div>
+                );
+              })}
+              <Sticker src={P("naftalibennett")} name="נפתלי בנט" x={540} y={700} w={430} rot={clamp((p - 0.38) / 0.2) * 7 - 2} seed={11} t={t} p={p} beat={0.08} />
+              <Scrap text="5 ימים של דרמה" x={540} y={1120} rot={-3} bg={INK} color={SUN} size={62} seed={21} t={t} p={p} beat={0.6} />
+              <Scrap text="בדקה אחת" x={760} y={1250} rot={5} bg={CORAL} color="#fff" size={46} seed={22} t={t} p={p} beat={0.78} from="left" />
+            </>
+          )}
+
+          {si === 1 && (
+            <>
+              <Sticker src={P("netanyahu")} name="נתניהו" x={310} y={640} w={380} rot={-5} seed={31} t={t} p={p} beat={0.06} />
+              <Sticker src={P("gadi_eisenkot")} name="איזנקוט" x={790} y={880} w={380} rot={5} seed={32} t={t} p={p} beat={0.14} />
+              {/* lightning between them */}
+              {p > 0.24 && (
+                <svg width={340} height={300} viewBox="0 0 340 300" style={{ position: "absolute", left: 390, top: 620, zIndex: 7, transform: `rotate(${wob(44, t, 3).r}deg)` }}>
+                  <path d="M300 10 L160 120 L220 140 L40 290 L130 160 L70 140 Z" fill={SUN} stroke={INK} strokeWidth="7" />
+                </svg>
+              )}
+              <Scrap text="רוטציה. אני ראשון." x={330} y={960} rot={-4} seed={41} t={t} p={p} beat={0.3} size={44} />
+              <Scrap text="עד סיום המתיחות עם איראן" x={400} y={1080} rot={2} seed={42} t={t} p={p} beat={0.42} size={34} bg={PAPER} />
+              <Stamp text="לא." x={700} y={1130} color={RED} size={170} p={p} beat={0.66} rot={-10} />
+            </>
+          )}
+
+          {si === 2 && (
+            <>
+              <Sticker src={P("gadi_eisenkot")} name="איזנקוט" x={540} y={620} w={400} rot={-2} seed={51} t={t} p={p} beat={0.06} />
               <div
                 style={{
-                  display: "inline-block",
-                  marginTop: 8,
-                  background: "#ffffff",
-                  border: `2px solid ${c.ring}`,
+                  position: "absolute",
+                  left: 540,
+                  top: 1050,
+                  transform: `translateX(-50%) rotate(-5deg) scale(${slam(clamp((p - 0.34) / 0.08))})`,
+                  opacity: p > 0.34 ? 1 : 0,
+                  background: SUN,
+                  clipPath: torn(55, 10, 5),
+                  padding: "10px 70px 30px",
+                  fontFamily: "var(--font-display)",
+                  fontSize: 290,
+                  lineHeight: 1,
                   color: INK,
-                  borderRadius: 999,
-                  padding: "2px 14px",
-                  fontWeight: 900,
-                  fontSize: 19,
-                  whiteSpace: "nowrap",
+                  zIndex: 9,
+                  boxShadow: "0 20px 36px rgba(28,24,50,.3)",
                 }}
               >
-                {c.name}
+                48
+              </div>
+              <Scrap text="ישר" x={240} y={880} rot={-7} bg={TEAL} color="#fff" seed={61} t={t} p={p} beat={0.46} from="left" />
+              <Scrap text="ביחד" x={850} y={860} rot={6} bg={VIOLET} color="#fff" seed={62} t={t} p={p} beat={0.52} />
+              <Scrap text="הדמוקרטים" x={280} y={1240} rot={4} bg={TEAL} color="#fff" seed={63} t={t} p={p} beat={0.58} from="left" />
+              <Scrap text="ישראל ביתנו" x={820} y={1255} rot={-5} bg={TEAL} color="#fff" seed={64} t={t} p={p} beat={0.64} />
+              <Stamp text="חסרים 13" x={540} y={1480} color={RED} size={92} p={p} beat={0.74} rot={6} />
+            </>
+          )}
+
+          {si === 3 && (
+            <>
+              <Sticker src={P("naftalibennett")} name="בנט" x={720} y={600} w={400} rot={3} seed={71} t={t} p={p} beat={0.08} />
+              <Sticker src={P("ayodeh")} name="איימן עודה" x={280} y={1150} w={300} rot={-6} seed={72} t={t} p={p} beat={0.2} gray={easeInOut(clamp((p - 0.5) / 0.25))} />
+              {/* the red line itself: a torn red strip slamming diagonally */}
+              <div
+                style={{
+                  position: "absolute",
+                  left: -80,
+                  top: 880,
+                  width: W + 160,
+                  height: 150,
+                  background: RED,
+                  clipPath: torn(75, 16, 9),
+                  transform: `rotate(-9deg) scaleX(${easeOut(clamp((p - 0.36) / 0.12))})`,
+                  transformOrigin: "100% 50%",
+                  display: "grid",
+                  placeItems: "center",
+                  color: "#fff",
+                  fontFamily: "var(--font-display)",
+                  fontSize: 86,
+                  zIndex: 10,
+                  boxShadow: "0 16px 30px rgba(214,51,82,.4)",
+                }}
+              >
+                קו אדום: לא על גב המשותפת
+              </div>
+              <Stamp text="הגוש נתקע" x={560} y={1350} color={INK} size={100} p={p} beat={0.62} rot={-6} />
+            </>
+          )}
+
+          {si === 4 && (
+            <>
+              <Stamp text="פוטש!" x={540} y={430} color={RED} size={230} p={p} beat={0.05} rot={-7} />
+              <Sticker
+                src={P("naftalibennett")}
+                name="בנט"
+                x={400}
+                y={850}
+                w={380}
+                rot={0}
+                seed={81}
+                t={t}
+                p={p}
+                beat={0.14}
+                fall={easeInOut(clamp((p - 0.4) / 0.3))}
+                gray={easeInOut(clamp((p - 0.45) / 0.3))}
+              />
+              {[0, 1, 2, 3, 4, 5].map((i) => (
+                <PaperPerson key={i} x={180 + i * 150} y={1270} seed={90 + i} t={t} p={p} beat={0.42 + i * 0.05} />
+              ))}
+              <Scrap text="ממשיכים בלעדיו" x={540} y={1130} rot={-3} bg={VIOLET} color="#fff" size={54} seed={97} t={t} p={p} beat={0.72} />
+              <Scrap text='"אני נשאר"' x={270} y={620} rot={-8} bg="#fff" seed={98} t={t} p={p} beat={0.58} size={44} from="left" />
+              <Sticker src={P("yairlapid")} name="לפיד" x={880} y={1060} w={260} rot={6} seed={82} t={t} p={p} beat={0.52} />
+            </>
+          )}
+
+          {si === 5 && !endCard && (
+            <>
+              <div
+                style={{
+                  position: "absolute",
+                  left: 540,
+                  top: 700,
+                  transform: `translate(-50%,-50%) rotate(${wob(101, t, 1.5).r - 3}deg) scale(${backOut(clamp((p - 0.06) / 0.12))})`,
+                  background: "#fff",
+                  clipPath: torn(103, 11, 4),
+                  padding: "40px 90px 60px",
+                  textAlign: "center",
+                  boxShadow: "0 22px 40px rgba(28,24,50,.3)",
+                  zIndex: 6,
+                }}
+              >
+                <div style={{ fontSize: 44, fontWeight: 900, color: RED }}>תום המנדט</div>
+                <div style={{ fontFamily: "var(--font-display)", fontSize: 300, lineHeight: 1, color: INK }}>6.12</div>
+              </div>
+              <Scrap text="המפתח אצל הרבנים" x={540} y={1130} rot={4} bg={INK} color={SUN} size={52} seed={111} t={t} p={p} beat={0.26} />
+              <Sticker src={P("isaac_herzog")} name="הנשיא הרצוג" x={540} y={1250} w={260} rot={3} seed={113} t={t} p={p} beat={0.36} />
+              <Scrap text="ארכה? עד 20.12" x={540} y={1415} rot={-4} seed={112} t={t} p={p} beat={0.44} size={40} from="left" />
+            </>
+          )}
+
+          {endCard && (
+            <div style={{ position: "absolute", inset: 0, display: "grid", placeItems: "center", zIndex: 30 }}>
+              <div style={{ textAlign: "center", transform: `scale(${backOut(clamp((p - 0.52) / 0.12))})` }}>
+                <div
+                  style={{
+                    background: "#fff",
+                    clipPath: torn(121, 12, 4),
+                    padding: "60px 80px 70px",
+                    boxShadow: "0 24px 44px rgba(28,24,50,.3)",
+                    transform: `rotate(${wob(120, t, 1.2).r - 2}deg)`,
+                  }}
+                >
+                  <div style={{ fontFamily: "var(--font-display)", fontSize: 76, color: INK, lineHeight: 1.15 }}>
+                    כל ציוץ. כל כותרת.
+                    <br />
+                    בשידור חי.
+                  </div>
+                  <div
+                    style={{
+                      marginTop: 40,
+                      display: "inline-block",
+                      background: BRAND,
+                      color: "#fff",
+                      clipPath: torn(122, 9, 6),
+                      padding: "22px 54px 28px",
+                      fontWeight: 900,
+                      fontSize: 52,
+                      direction: "ltr",
+                    }}
+                  >
+                    elections.gtmascode.dev
+                  </div>
+                  <div style={{ fontSize: 36, color: SOFT, marginTop: 28, fontWeight: 800 }}>מתעדכן כל 20 דקות · RSS</div>
+                </div>
               </div>
             </div>
-          ))}
+          )}
         </div>
 
-        {/* day progress rail */}
-        <div style={{ position: "absolute", top: 26, right: 40, left: 40, display: "flex", gap: 10, alignItems: "center", direction: "rtl" }}>
-          <span style={{ fontFamily: "var(--font-display)", fontSize: 26, color: INK }}>
+        {/* top rail: paper day tags */}
+        <div style={{ position: "absolute", top: 54, right: 44, left: 44, display: "flex", alignItems: "center", gap: 14, zIndex: 25 }}>
+          <span style={{ fontFamily: "var(--font-display)", fontSize: 44, color: INK }}>
             בחירות<span style={{ color: BRAND }}>26</span>
           </span>
-          <div style={{ flex: 1, display: "flex", gap: 8 }}>
+          <div style={{ flex: 1, display: "flex", gap: 10, justifyContent: "center" }}>
             {DAYS.map((day, i) => {
               const active = SCENE_DAY[si] === i;
               const passed = SCENE_DAY[si] > i;
+              const wb = wob(200 + i, t, active ? 3 : 0, active ? 2 : 0);
               return (
-                <div key={day} style={{ flex: 1, textAlign: "center" }}>
-                  <div style={{ height: 6, borderRadius: 3, background: active ? CORAL : passed ? BRAND : "rgba(28,24,50,.12)" }} />
-                  <div style={{ marginTop: 6, fontSize: 17, fontWeight: 800, color: active ? CORAL : passed ? INK : "#8d88a3" }}>{day}</div>
-                </div>
+                <span
+                  key={day}
+                  style={{
+                    background: active ? RED : passed ? INK : "#ffffff",
+                    color: active || passed ? "#fff" : "#8d88a3",
+                    clipPath: torn(210 + i, 7, 8),
+                    padding: "8px 18px 12px",
+                    fontWeight: 900,
+                    fontSize: 30,
+                    transform: `rotate(${(i % 2 ? 3 : -3) + wb.r}deg) scale(${active ? 1.18 : 1})`,
+                    boxShadow: "0 6px 12px rgba(28,24,50,.18)",
+                  }}
+                >
+                  {day}
+                </span>
               );
             })}
           </div>
-          <span style={{ display: "flex", alignItems: "center", gap: 7, color: CORAL, fontWeight: 800, fontSize: 17 }}>
-            <span style={{ width: 10, height: 10, borderRadius: 99, background: CORAL }} />
+          <span style={{ display: "flex", alignItems: "center", gap: 8, color: RED, fontWeight: 900, fontSize: 28 }}>
+            <span style={{ width: 14, height: 14, borderRadius: 99, background: RED, opacity: Math.floor(t * 2) % 2 ? 1 : 0.35 }} />
             שידור חי
           </span>
         </div>
 
-        {/* caption */}
+        {/* bottom caption card */}
         {!endCard && (
-          <div style={{ position: "absolute", right: 48, bottom: 40, left: 48, opacity: capO, transform: `translateY(${(1 - capO) * 24}px)` }}>
-            <div style={{ display: "inline-block", background: INK, color: SUN, borderRadius: 999, padding: "4px 16px", fontWeight: 900, fontSize: 21 }}>{cap.date}</div>
-            <div style={{ fontFamily: "var(--font-display)", fontSize: 54, lineHeight: 1.12, color: INK, marginTop: 10, textShadow: "0 2px 18px rgba(250,246,238,.9)" }}>{cap.title}</div>
-            <div style={{ fontSize: 25, color: SOFT, marginTop: 6, fontWeight: 600, maxWidth: 900 }}>{cap.sub}</div>
-          </div>
-        )}
-
-        {/* end card */}
-        {endCard && (
-          <div style={{ position: "absolute", inset: 0, display: "grid", placeItems: "center", textAlign: "center" }}>
-            <div style={{ opacity: easeOut((p - 0.55) / 0.2) }}>
-              <div style={{ fontFamily: "var(--font-display)", fontSize: 150, color: INK, lineHeight: 1 }}>6.12</div>
-              <div style={{ fontSize: 30, color: SOFT, fontWeight: 700, marginTop: 10 }}>קו הסיום של המנדט · ארכה אפשרית עד 20.12</div>
-              <div style={{ marginTop: 26, display: "inline-block", background: BRAND, color: "#fff", borderRadius: 999, padding: "12px 34px", fontWeight: 900, fontSize: 30, direction: "ltr" }}>
-                elections.gtmascode.dev
-              </div>
-              <div style={{ fontSize: 23, color: SOFT, marginTop: 12, fontWeight: 700 }}>כל ציוץ וכל כותרת · מתעדכן כל 20 דקות · RSS</div>
+          <div style={{ position: "absolute", right: 44, bottom: 90, left: 44, zIndex: 25, transform: `scale(${capQ})`, transformOrigin: "80% 100%" }}>
+            <span
+              style={{
+                display: "inline-block",
+                background: RED,
+                color: "#fff",
+                clipPath: torn(230 + si, 8, 7),
+                padding: "8px 26px 12px",
+                fontFamily: "var(--font-display)",
+                fontSize: 44,
+                transform: `rotate(-3deg)`,
+              }}
+            >
+              {cap.date}
+            </span>
+            <div
+              style={{
+                marginTop: 14,
+                background: "#ffffff",
+                clipPath: torn(240 + si, 12, 3),
+                padding: "26px 36px 34px",
+                boxShadow: "0 18px 30px rgba(28,24,50,.22)",
+              }}
+            >
+              <div style={{ fontFamily: "var(--font-display)", fontSize: 78, lineHeight: 1.08, color: INK }}>{cap.lines[0]}</div>
+              {cap.lines[1] && (
+                <div style={{ fontSize: 42, color: SOFT, marginTop: 8, fontWeight: 800 }}>{cap.lines[1]}</div>
+              )}
             </div>
           </div>
         )}
 
-        {/* circle-wipe scene transition */}
-        {wipe && (
+        {/* torn-sheet scene transition */}
+        {tear && (
           <div
             style={{
               position: "absolute",
-              inset: 0,
-              background: wipe.color,
-              clipPath: `circle(${wipe.r}% at ${wipe.cx}% ${wipe.cy}%)`,
+              left: -40,
+              top: 0,
+              width: W + 80,
+              height: H,
+              background: tear.color,
+              clipPath: torn(300, 18, 3),
+              transform: `translateY(${tear.y}%) rotate(${tear.flip ? 1.5 : -1.5}deg) scale(1.08)`,
+              zIndex: 40,
+              boxShadow: "0 -30px 60px rgba(28,24,50,.35)",
             }}
           />
         )}
