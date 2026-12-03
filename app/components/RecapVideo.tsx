@@ -11,7 +11,7 @@ import { useEffect, useRef, useState } from "react";
 const W = 1080;
 const H = 1920;
 const LEAD_IN = 0.5;
-const GAP = 0.7;
+const GAP = 0.45;
 const TAIL = 1.0;
 const DEFAULT_D = [9.6, 11.6, 9.7, 7.5, 12.0, 13.2];
 
@@ -57,6 +57,15 @@ function wob(seed: number, t: number, rot = 2.4, px = 4) {
     r: (srand(seed + f * 1.7) - 0.5) * 2 * rot,
     x: (srand(seed * 3.1 + f) - 0.5) * 2 * px,
     y: (srand(seed * 7.3 + f) - 0.5) * 2 * px,
+  };
+}
+
+/** Slow continuous drift so no frame is ever static. */
+function drift(seed: number, t: number, px = 9, rot = 1.8) {
+  return {
+    x: Math.sin(t * 0.55 + seed * 2.1) * px,
+    y: Math.cos(t * 0.45 + seed * 1.3) * px * 0.7,
+    r: Math.sin(t * 0.38 + seed) * rot,
   };
 }
 
@@ -128,6 +137,7 @@ function Sticker({
   const q = backOut(clamp((p - beat) / 0.1));
   if (q <= 0.001) return null;
   const wb = wob(seed, t);
+  const dr = drift(seed, t);
   const fx = fall * -420;
   const fy = fall * 620;
   const fr = fall * -38;
@@ -138,7 +148,7 @@ function Sticker({
         left: x - w / 2,
         top: y - w / 2,
         width: w,
-        transform: `translate(${wb.x + fx}px, ${wb.y + fy}px) rotate(${rot + wb.r + fr}deg) scale(${Math.max(q, 0.001)})`,
+        transform: `translate(${wb.x + dr.x + fx}px, ${wb.y + dr.y + fy}px) rotate(${rot + wb.r + dr.r + fr}deg) scale(${Math.max(q, 0.001)})`,
         filter: `grayscale(${gray})`,
         zIndex: 5,
       }}
@@ -206,6 +216,7 @@ function Scrap({
   const q = backOut(clamp((p - beat) / 0.09));
   if (q <= 0.001) return null;
   const wb = wob(seed, t, 1.6, 3);
+  const dr = drift(seed, t, 6, 1.4);
   const off = (1 - easeOut(clamp((p - beat) / 0.09))) * 300;
   const dx = from === "left" ? -off : from === "right" ? off : 0;
   const dy = from === "top" ? -off : 0;
@@ -215,7 +226,7 @@ function Scrap({
         position: "absolute",
         left: x,
         top: y,
-        transform: `translate(calc(-50% + ${dx + wb.x}px), ${dy + wb.y}px) rotate(${rot + wb.r}deg) scale(${q})`,
+        transform: `translate(calc(-50% + ${dx + wb.x + dr.x}px), ${dy + wb.y + dr.y}px) rotate(${rot + wb.r + dr.r}deg) scale(${q})`,
         background: bg,
         color,
         clipPath: torn(seed, 10, 6),
@@ -353,18 +364,38 @@ export default function RecapVideo() {
     }
   }
 
-  // Punch-zoom: a small kick at each beat of the scene.
-  const BEATS: number[][] = [
-    [0.08, 0.38, 0.66],
-    [0.06, 0.3, 0.66],
-    [0.08, 0.34, 0.7],
-    [0.08, 0.5],
-    [0.05, 0.42, 0.72],
-    [0.06, 0.5],
+  // Living camera: per-scene segments; each segment is a hard cut to a new
+  // framing (origin) with its own continuous zoom, plus a kick on every beat.
+  const CAMS: [number, number, number, string][][] = [
+    [[0, 1.02, 1.1, "50% 38%"], [0.5, 1.16, 1.06, "50% 58%"]],
+    [[0, 1.04, 1.12, "35% 40%"], [0.4, 1.16, 1.05, "65% 50%"], [0.66, 1.1, 1.2, "55% 58%"]],
+    [[0, 1.02, 1.1, "50% 34%"], [0.34, 1.18, 1.06, "50% 55%"], [0.7, 1.08, 1.16, "45% 68%"]],
+    [[0, 1.04, 1.12, "62% 34%"], [0.36, 1.16, 1.04, "45% 52%"], [0.62, 1.08, 1.15, "50% 62%"]],
+    [[0, 1.14, 1.02, "50% 26%"], [0.4, 1.06, 1.16, "38% 50%"], [0.7, 1.08, 1.16, "58% 58%"]],
+    [[0, 1.0, 1.08, "50% 40%"], [0.52, 1.0, 1.06, "50% 50%"]],
   ];
-  let punch = 1;
+  const segs = CAMS[si];
+  let seg = segs[0];
+  let segEnd = 1;
+  for (let i = 0; i < segs.length; i++) {
+    if (p >= segs[i][0]) {
+      seg = segs[i];
+      segEnd = i + 1 < segs.length ? segs[i + 1][0] : 1;
+    }
+  }
+  const segP = clamp((p - seg[0]) / Math.max(segEnd - seg[0], 0.001));
+  let punch = lerp(seg[1], seg[2], segP);
+  const origin = seg[3];
+  const BEATS: number[][] = [
+    [0.08, 0.38, 0.6, 0.78],
+    [0.06, 0.14, 0.3, 0.66],
+    [0.06, 0.34, 0.46, 0.58, 0.74],
+    [0.08, 0.36, 0.62],
+    [0.05, 0.14, 0.42, 0.52, 0.72],
+    [0.06, 0.26, 0.36, 0.52],
+  ];
   for (const b of BEATS[si]) {
-    if (p >= b) punch += 0.028 - 0.028 * easeOut(clamp((p - b) / 0.2));
+    if (p >= b) punch += 0.034 - 0.034 * easeOut(clamp((p - b) / 0.16));
   }
 
   const cap = CAPTIONS[si];
@@ -409,18 +440,18 @@ export default function RecapVideo() {
         <div
           style={{
             position: "absolute",
-            left: -60,
-            top: 420 + wob(3, t, 0, 6).y,
+            left: -60 + Math.sin(t * 0.3) * 36,
+            top: 420 + Math.cos(t * 0.26) * 26,
             width: W + 120,
             height: 760,
             background: [SUN, BLUE, TEAL, RED, VIOLET, BRAND][si] + "22",
             clipPath: torn(31 + si, 14, 4),
-            transform: `rotate(${si % 2 ? 2 : -2}deg)`,
+            transform: `rotate(${(si % 2 ? 2 : -2) + Math.sin(t * 0.2) * 1.2}deg)`,
           }}
         />
 
         {/* collage stage with punch zoom */}
-        <div style={{ position: "absolute", inset: 0, transform: `scale(${punch})`, transformOrigin: "50% 42%" }}>
+        <div style={{ position: "absolute", inset: 0, transform: `scale(${punch})`, transformOrigin: origin }}>
           {si === 0 && (
             <>
               {/* ביחד banner tearing in two behind Bennett */}
@@ -664,7 +695,7 @@ export default function RecapVideo() {
 
         {/* bottom caption card */}
         {!endCard && (
-          <div style={{ position: "absolute", right: 44, bottom: 90, left: 44, zIndex: 25, transform: `scale(${capQ})`, transformOrigin: "80% 100%" }}>
+          <div style={{ position: "absolute", right: 44, bottom: 90, left: 44, zIndex: 25, transform: `scale(${capQ * (1 + Math.sin(t * 1.1) * 0.006)}) rotate(${Math.sin(t * 0.5) * 0.5}deg)`, transformOrigin: "80% 100%" }}>
             <span
               style={{
                 display: "inline-block",
