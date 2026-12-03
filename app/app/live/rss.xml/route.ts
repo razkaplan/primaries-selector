@@ -5,12 +5,21 @@ const SITE = "https://elections.gtmascode.dev";
 
 export async function GET() {
   const feed = await readFeed();
+  // Edited items only: dry attributed facts instead of raw headlines and spin.
+  const edited = feed.items
+    .filter((it: { edit?: { keep: boolean } }) => it.edit?.keep)
+    .map((it: { edit?: { facts: string }; kind: string; title?: string; text?: string }) => ({
+      ...it,
+      title: it.edit!.facts,
+      text: it.edit!.facts,
+    }));
+  const items = (edited.length > 0 ? edited : feed.items).slice(0, 100);
   const xml = buildRss({
     site: SITE,
     title: "בחירות2026 | הרכבת הממשלה בשידור חי",
     description:
-      "ציוצים של כל השחקנים במשא ומתן הקואליציוני וכותרות מ-ynet, הארץ, N12 וסרוגים, מתעדכן כל 20 דקות עד שתושבע ממשלה.",
-    items: feed.items.slice(0, 100),
+      "המשא ומתן הקואליציוני בעובדות יבשות: ציוצים של כל השחקנים וכותרות מ-ynet, הארץ, N12 וסרוגים אחרי עריכת תוכן ניטרלית, מתעדכן כל 20 דקות עד שתושבע ממשלה.",
+    items,
   });
   return new Response(xml, {
     headers: {

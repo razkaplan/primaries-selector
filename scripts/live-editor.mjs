@@ -1,0 +1,111 @@
+// The local content editor for the live coalition feed. Pulls unedited items
+// from the blob feed, has headless Claude (claude -p, haiku) rewrite each into
+// dry attributed facts with a public-interest score and a topic key, and
+// writes the verdicts back. Runs every 20 minutes from launchd
+// (com.razkaplan.elections-editor) and exits quietly when there is nothing to
+// do or when the collector is stopped.
+//
+//   node scripts/live-editor.mjs            edit up to BATCH pending items
+//   node scripts/live-editor.mjs --dry      print the verdicts, write nothing
+import { execFileSync } from "node:child_process";
+import { appendFileSync, readFileSync } from "node:fs";
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
+
+const ROOT = join(dirname(fileURLToPath(import.meta.url)), "..");
+const APP = join(ROOT, "app");
+const BATCH = 40;
+const CLAUDE = process.env.CLAUDE_BIN || `${process.env.HOME}/.local/bin/claude`;
+
+for (const line of readFileSync(join(APP, ".env.local"), "utf8").split("\n")) {
+  const m = line.match(/^([A-Z_][A-Z0-9_]*)=(.*)$/);
+  if (m && !process.env[m[1]]) process.env[m[1]] = m[2].replace(/^"|"$/g, "");
+}
+
+const { readFeed, readState, writeFeed } = await import(
+  join(APP, "lib/live/store.mjs")
+);
+const { applyEdits, mergeFeed, pendingEdits } = await import(
+  join(APP, "lib/live/core.mjs")
+);
+
+const CHARTER = `אתה עורך תוכן בכיר בדסק חדשות ניטרלי שמסקר את המשא ומתן הקואליציוני בישראל (דצמבר 2026). קיבלת פריטים גולמיים: כותרות מאתרי חדשות (לכל אתר קו מערכתי משלו) וציוצים של פוליטיקאים (ספין מעצם טבעם). עבודתך, לכל פריט:
+
+1. keep: האם לפרסם. false לכל מה שאינו חדשות על הרכבת הממשלה והמערכת הפוליטית: טורי דעה ופרשנות, רכילות, ספין של יועצים ו"מקורבים" בעילום שם בלי תוכן חדשותי, קריאות גנאי, אסטרולוגיה פוליטית, נושאים צדדיים (תביעות דיבה, מזג אוויר, ספורט), וציוץ שהוא רק תעמולה בלי מידע. ספק סביר: keep=true עם interest נמוך.
+
+2. facts: שכתוב לעברית עניינית ויבשה, משפט אחד עד שניים (עד 220 תווים). מי עשה/אמר מה, מתי, ומה המשמעות המעשית. חובה:
+   - כל טענה מיוחסת: "לדברי X", "לפי דיווח ב-Y", "מקורב ל-Z טען".
+   - בלי מילות מסגור ורגש: דרמה, פצצה, מפתיע, מביך, הזוי, מתפוצץ, מחזקים, הלם.
+   - בלי שיפוט ערכי ובלי אירוניה. גם לא בציטוט, אלא אם הציטוט עצמו הוא החדשה, ואז במירכאות עם ייחוס.
+   - מספרים ועובדות בדוקות בלבד מתוך הפריט עצמו, בלי השלמות מהידע שלך.
+   - שמות מפלגות וגופים בשמם הרשמי, בלי כינויים.
+
+3. interest: עניין ציבורי 0-100. גבוה (70+): הכרעות והתקדמות ממשית במו"מ, הודעות רשמיות של ראשי מפלגות והנשיא, מתווים וסעיפי הסכמים, לוחות זמנים של המנדט. בינוני (40-69): תגובות פוליטיקאים מהשורה הראשונה, פרטי מו"מ מדווחים. נמוך (1-39): הערכות, אווירה, תגובות משניות.
+
+4. topic: מזהה אשכול קצר באנגלית (kebab-case) לסיפור, כך שסיקור של אותו אירוע מכמה מקורות יקבל אותו topic. למשל: utj-rabbis-decision, bennett-byachad-split, mandate-deadline, draft-law-outline.
+
+ענה אך ורק JSON תקין: {"edits":[{"id":"...","keep":true,"facts":"...","interest":55,"topic":"..."}]} עבור כל פריט שקיבלת, באותו סדר, בלי טקסט נוסף.`;
+
+const state = await readState();
+if (state.stopped) {
+  console.log("collector stopped; editor idle");
+  process.exit(0);
+}
+
+const feed = await readFeed();
+const pending = pendingEdits(feed.items, BATCH);
+if (pending.length === 0) {
+  console.log("nothing to edit");
+  process.exit(0);
+}
+
+const payload = pending.map((it) => ({
+  id: it.id,
+  kind: it.kind,
+  who: it.kind === "post" ? `${it.author} (${it.party ?? ""})` : it.sourceName ?? it.source,
+  title: it.title ?? null,
+  text: (it.text ?? "").slice(0, 600),
+  date: it.date,
+}));
+
+const prompt = `${CHARTER}\n\nהפריטים:\n${JSON.stringify(payload, null, 1)}`;
+const t0 = Date.now();
+const raw = execFileSync(
+  CLAUDE,
+  ["-p", "--model", "haiku", "--output-format", "text"],
+  { input: prompt, encoding: "utf8", timeout: 600000, maxBuffer: 10 * 1024 * 1024 },
+);
+
+const jsonText = raw.slice(raw.indexOf("{"), raw.lastIndexOf("}") + 1);
+const { edits } = JSON.parse(jsonText);
+if (!Array.isArray(edits) || edits.length === 0) throw new Error("editor returned no edits");
+const known = new Set(pending.map((i) => i.id));
+const valid = edits.filter(
+  (e) => known.has(e.id) && typeof e.keep === "boolean" && (e.keep === false || (e.facts && e.topic)),
+);
+console.log(`edited ${valid.length}/${pending.length} in ${Math.round((Date.now() - t0) / 1000)}s`);
+
+if (process.argv.includes("--dry")) {
+  console.log(JSON.stringify(valid, null, 1));
+  process.exit(0);
+}
+
+// Re-read before writing so a collector cycle that ran meanwhile is kept.
+const fresh = await readFeed();
+const merged = mergeFeed(fresh.items, [], 800);
+const updated = applyEdits(merged, valid);
+await writeFeed({ updatedAt: new Date().toISOString(), items: updated });
+
+appendFileSync(
+  join(ROOT, "metrics/ledger.jsonl"),
+  JSON.stringify({
+    at: new Date().toISOString(),
+    actor: "live-editor",
+    action: "claude.headless.edit",
+    model: "haiku",
+    items: valid.length,
+    dropped: valid.filter((e) => !e.keep).length,
+    seconds: Math.round((Date.now() - t0) / 1000),
+  }) + "\n",
+);
+console.log("written to blob");

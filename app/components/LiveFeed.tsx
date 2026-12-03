@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { groupTopics, rankFeed } from "@/lib/live/core.mjs";
 
 export interface LiveItem {
   id: string;
@@ -20,6 +21,8 @@ export interface LiveItem {
   reposts?: number | null;
   views?: number | null;
   isRepost?: boolean;
+  edit?: { keep: boolean; facts: string; interest: number; topic: string; at: string };
+  also?: { label: string; url: string }[];
 }
 
 export interface LiveFeedData {
@@ -81,6 +84,26 @@ function dayLabel(key: string, todayKey: string): string {
   return d.toLocaleDateString("he-IL", { weekday: "long", day: "numeric", month: "long", timeZone: "UTC" });
 }
 
+function AlsoChips({ item }: { item: LiveItem }) {
+  if (!item.also?.length) return null;
+  return (
+    <div className="mt-2 flex flex-wrap items-center gap-1.5 text-[11px] font-bold text-ink-faint">
+      <span>גם אצל:</span>
+      {item.also.map((a) => (
+        <a
+          key={a.url}
+          href={a.url}
+          target="_blank"
+          rel="noopener noreferrer"
+          className="rounded-full bg-brand-wash px-2 py-0.5 text-brand-deep hover:bg-brand hover:text-white"
+        >
+          {a.label} ↗
+        </a>
+      ))}
+    </div>
+  );
+}
+
 export default function LiveFeed({
   initial,
   participants,
@@ -91,6 +114,7 @@ export default function LiveFeed({
   const [feed, setFeed] = useState<LiveFeedData>(initial);
   const [pending, setPending] = useState<LiveFeedData | null>(null);
   const [filter, setFilter] = useState<(typeof FILTERS)[number]["id"]>("all");
+  const [sort, setSort] = useState<"interest" | "time">("interest");
   const [who, setWho] = useState<string | null>(null);
   const [now, setNow] = useState<number | null>(null);
   const [shown, setShown] = useState(40);
@@ -138,18 +162,22 @@ export default function LiveFeed({
   );
 
   const items = useMemo(() => {
-    let out = feed.items;
+    let out: LiveItem[] = feed.items;
+    if (sort === "interest") {
+      const ref = now ?? (feed.updatedAt ? new Date(feed.updatedAt).getTime() : 0);
+      out = rankFeed(groupTopics(out), ref || undefined) as LiveItem[];
+    }
     if (filter !== "all") out = out.filter((it) => it.kind === filter);
     if (selected) {
       const name = selected.name_he;
       out = out.filter((it) =>
         it.kind === "post"
           ? it.handle?.toLowerCase() === selected.handle.toLowerCase()
-          : `${it.title ?? ""} ${it.text}`.includes(name.split(" ").slice(-1)[0]),
+          : `${it.title ?? ""} ${it.text} ${it.edit?.facts ?? ""}`.includes(name.split(" ").slice(-1)[0]),
       );
     }
     return out;
-  }, [feed.items, filter, selected]);
+  }, [feed.items, feed.updatedAt, filter, selected, sort, now]);
 
   const pendingCount = pending
     ? pending.items.filter((i) => !knownIds.current.has(i.id)).length
@@ -161,6 +189,26 @@ export default function LiveFeed({
   return (
     <div>
       <div className="mb-2 flex flex-wrap items-center gap-2">
+        {([
+          { id: "interest", label: "לפי עניין" },
+          { id: "time", label: "הכול, כרונולוגי" },
+        ] as const).map((m) => (
+          <button
+            key={m.id}
+            onClick={() => {
+              setSort(m.id);
+              setShown(40);
+            }}
+            className={`rounded-full px-4 py-1.5 text-sm font-bold transition-all ${
+              sort === m.id
+                ? "bg-brand text-white shadow-sm"
+                : "bg-card text-ink-soft hover:bg-brand-wash hover:text-brand-deep"
+            }`}
+          >
+            {m.label}
+          </button>
+        ))}
+        <span className="h-5 w-px bg-line" />
         {FILTERS.map((f) => (
           <button
             key={f.id}
@@ -237,7 +285,7 @@ export default function LiveFeed({
         <ol className="space-y-3">
           {items.slice(0, shown).map((it) => {
             const day = dayKey(it.date);
-            const sep = todayKey && day !== lastDay;
+            const sep = sort === "time" && todayKey && day !== lastDay;
             lastDay = day;
             return (
               <li key={it.id}>
@@ -286,8 +334,19 @@ export default function LiveFeed({
                           className="mt-1 whitespace-pre-line break-words text-[15px] leading-relaxed text-ink"
                           dir="auto"
                         >
-                          {it.text}
+                          {sort === "interest" && it.edit?.facts ? it.edit.facts : it.text}
                         </p>
+                        {sort === "interest" && it.edit?.facts && (
+                          <a
+                            href={it.url}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="mt-1 inline-block text-xs font-bold text-brand hover:text-brand-deep"
+                          >
+                            הציוץ המלא ↗
+                          </a>
+                        )}
+                        <AlsoChips item={it} />
                         <div className="mt-2 flex gap-4 text-xs text-ink-faint">
                           {fmtNum(it.views) && <span>{fmtNum(it.views)} צפיות</span>}
                           {fmtNum(it.likes) && <span>{fmtNum(it.likes)} לייקים</span>}
@@ -309,17 +368,39 @@ export default function LiveFeed({
                           {now ? relativeHe(it.date, now) : it.date.slice(11, 16)}
                         </span>
                       </div>
-                      <a
-                        href={it.url}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        className="mt-1 block font-bold leading-snug text-ink hover:text-brand-deep"
-                      >
-                        {it.title}
-                      </a>
-                      {it.text && (
-                        <p className="mt-1 text-sm leading-relaxed text-ink-soft">{it.text}</p>
+                      {sort === "interest" && it.edit?.facts ? (
+                        <>
+                          <p className="mt-1 font-bold leading-snug text-ink">{it.edit.facts}</p>
+                          <a
+                            href={it.url}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="mt-1 inline-block text-xs font-bold text-brand hover:text-brand-deep"
+                          >
+                            לכתבה המלאה ↗
+                          </a>
+                        </>
+                      ) : (
+                        <>
+                          <a
+                            href={it.url}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="mt-1 block font-bold leading-snug text-ink hover:text-brand-deep"
+                          >
+                            {it.title}
+                          </a>
+                          {it.text && (
+                            <p className="mt-1 text-sm leading-relaxed text-ink-soft">{it.text}</p>
+                          )}
+                          {!it.edit && sort === "time" && (
+                            <span className="mt-1 inline-block rounded-full bg-ink/5 px-2 py-0.5 text-[11px] font-bold text-ink-faint">
+                              גולמי, טרם נערך
+                            </span>
+                          )}
+                        </>
                       )}
+                      <AlsoChips item={it} />
                     </div>
                   )}
                 </article>

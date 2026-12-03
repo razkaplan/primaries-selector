@@ -118,14 +118,116 @@ export function normalizeXPosts(records, participants) {
   return out;
 }
 
-/** Merge incoming into existing: dedupe by id (incoming wins), newest first, cap. */
+/** Merge incoming into existing: dedupe by id (incoming wins on fresh fields,
+ * but an existing editorial pass is never wiped by a raw re-scrape). */
 export function mergeFeed(existing, incoming, cap = 800) {
   const byId = new Map();
   for (const it of existing ?? []) byId.set(it.id, it);
-  for (const it of incoming ?? []) byId.set(it.id, it);
+  for (const it of incoming ?? []) {
+    const prev = byId.get(it.id);
+    byId.set(it.id, prev?.edit && !it.edit ? { ...it, edit: prev.edit } : it);
+  }
   return [...byId.values()]
     .sort((a, b) => String(b.date).localeCompare(String(a.date)))
     .slice(0, cap);
+}
+
+/* ------------------------------------------------------------------ editor */
+
+/** Items that still await the editorial pass. */
+export function pendingEdits(items, cap = 40) {
+  return (items ?? []).filter((it) => !it.edit).slice(0, cap);
+}
+
+/** Merge editor verdicts back into the feed, by id. Unknown ids are ignored. */
+export function applyEdits(items, edits) {
+  const byId = new Map((edits ?? []).map((e) => [e.id, e]));
+  return (items ?? []).map((it) => {
+    const e = byId.get(it.id);
+    if (!e) return it;
+    return {
+      ...it,
+      edit: {
+        keep: Boolean(e.keep),
+        facts: String(e.facts ?? ""),
+        interest: Math.max(0, Math.min(100, Number(e.interest) || 0)),
+        topic: String(e.topic ?? "").slice(0, 60),
+        at: e.at ?? new Date().toISOString(),
+      },
+    };
+  });
+}
+
+const DECAY_HOURS = 30;
+const SPEAKER_CAP = 2;
+
+/** Edited, kept items ranked by public interest with freshness decay; a
+ * speaker's third-plus items are demoted so volume does not buy the stage. */
+export function rankFeed(items, now = Date.now()) {
+  const scored = (items ?? [])
+    .filter((it) => it.edit?.keep)
+    .map((it) => {
+      const ageH = Math.max(0, (now - new Date(it.rankDate ?? it.date).getTime()) / 3600000);
+      return { it, score: it.edit.interest * Math.exp(-ageH / DECAY_HOURS) };
+    })
+    .sort((a, b) => b.score - a.score);
+  const seen = new Map();
+  for (const s of scored) {
+    const who = s.it.handle?.toLowerCase();
+    if (!who) continue;
+    const n = (seen.get(who) ?? 0) + 1;
+    seen.set(who, n);
+    if (n > SPEAKER_CAP) s.score *= 0.3;
+  }
+  return scored.sort((a, b) => b.score - a.score).map((s) => s.it);
+}
+
+const TOPIC_WINDOW_MS = 36 * 3600000;
+
+/** Collapse duplicate coverage: same editor topic within 36h becomes one item
+ * (highest interest leads) carrying the rest as alternate sources in `also`. */
+export function groupTopics(items) {
+  const groups = new Map();
+  const out = [];
+  for (const it of items ?? []) {
+    const key = it.edit?.topic;
+    if (!key) {
+      out.push(it);
+      continue;
+    }
+    const bucket = groups.get(key) ?? [];
+    bucket.push(it);
+    groups.set(key, bucket);
+  }
+  for (const bucket of groups.values()) {
+    const clusters = [];
+    for (const it of bucket.sort((a, b) => String(a.date).localeCompare(String(b.date)))) {
+      const t = new Date(it.date).getTime();
+      const c = clusters.find((cl) => Math.abs(t - cl.t0) <= TOPIC_WINDOW_MS);
+      if (c) {
+        c.items.push(it);
+      } else {
+        clusters.push({ t0: t, items: [it] });
+      }
+    }
+    for (const c of clusters) {
+      const sorted = c.items.sort(
+        (a, b) => b.edit.interest - a.edit.interest || String(b.date).localeCompare(String(a.date)),
+      );
+      const primary = { ...sorted[0] };
+      primary.rankDate = c.items.reduce(
+        (m, x) => (String(x.date) > m ? String(x.date) : m),
+        String(primary.date),
+      );
+      const also = sorted.slice(1, 5).map((x) => ({
+        label: x.kind === "post" ? x.author ?? x.handle : x.sourceName ?? x.source,
+        url: x.url,
+      }));
+      if (also.length) primary.also = also;
+      out.push(primary);
+    }
+  }
+  return out;
 }
 
 export function escapeXml(s) {
