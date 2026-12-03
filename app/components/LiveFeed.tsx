@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 export interface LiveItem {
   id: string;
@@ -25,6 +25,14 @@ export interface LiveItem {
 export interface LiveFeedData {
   updatedAt: string | null;
   items: LiveItem[];
+}
+
+export interface Participant {
+  id: string;
+  handle: string;
+  name_he: string;
+  party_he: string | null;
+  avatar: string | null;
 }
 
 const FILTERS = [
@@ -58,20 +66,61 @@ function fmtNum(n?: number | null): string | null {
   return String(n);
 }
 
-export default function LiveFeed({ initial }: { initial: LiveFeedData }) {
+/** Day key in Israel time, for the date separators. */
+function dayKey(iso: string): string {
+  return new Date(iso).toLocaleDateString("en-CA", { timeZone: "Asia/Jerusalem" });
+}
+
+function dayLabel(key: string, todayKey: string): string {
+  if (key === todayKey) return "היום";
+  const d = new Date(key + "T12:00:00Z");
+  const yesterday = new Date(new Date(todayKey + "T12:00:00Z").getTime() - 86400000)
+    .toISOString()
+    .slice(0, 10);
+  if (key === yesterday) return "אתמול";
+  return d.toLocaleDateString("he-IL", { weekday: "long", day: "numeric", month: "long", timeZone: "UTC" });
+}
+
+export default function LiveFeed({
+  initial,
+  participants,
+}: {
+  initial: LiveFeedData;
+  participants: Participant[];
+}) {
   const [feed, setFeed] = useState<LiveFeedData>(initial);
+  const [pending, setPending] = useState<LiveFeedData | null>(null);
   const [filter, setFilter] = useState<(typeof FILTERS)[number]["id"]>("all");
+  const [who, setWho] = useState<string | null>(null);
   const [now, setNow] = useState<number | null>(null);
   const [shown, setShown] = useState(40);
+  const knownIds = useRef<Set<string>>(new Set(initial.items.map((i) => i.id)));
 
   const refresh = useCallback(async () => {
     try {
       const res = await fetch("/api/live/feed", { cache: "no-store" });
-      if (res.ok) setFeed(await res.json());
+      if (!res.ok) return;
+      const next: LiveFeedData = await res.json();
+      const hasNew = next.items.some((i) => !knownIds.current.has(i.id));
+      if (hasNew && window.scrollY > 200) {
+        setPending(next);
+      } else {
+        knownIds.current = new Set(next.items.map((i) => i.id));
+        setPending(null);
+        setFeed(next);
+      }
     } catch {
       // keep showing what we have
     }
   }, []);
+
+  const applyPending = useCallback(() => {
+    if (!pending) return;
+    knownIds.current = new Set(pending.items.map((i) => i.id));
+    setFeed(pending);
+    setPending(null);
+    window.scrollTo({ top: 0, behavior: "smooth" });
+  }, [pending]);
 
   useEffect(() => {
     setNow(Date.now());
@@ -83,14 +132,35 @@ export default function LiveFeed({ initial }: { initial: LiveFeedData }) {
     };
   }, [refresh]);
 
-  const items = useMemo(
-    () => feed.items.filter((it) => filter === "all" || it.kind === filter),
-    [feed.items, filter],
+  const selected = useMemo(
+    () => participants.find((p) => p.id === who) ?? null,
+    [participants, who],
   );
+
+  const items = useMemo(() => {
+    let out = feed.items;
+    if (filter !== "all") out = out.filter((it) => it.kind === filter);
+    if (selected) {
+      const name = selected.name_he;
+      out = out.filter((it) =>
+        it.kind === "post"
+          ? it.handle?.toLowerCase() === selected.handle.toLowerCase()
+          : `${it.title ?? ""} ${it.text}`.includes(name.split(" ").slice(-1)[0]),
+      );
+    }
+    return out;
+  }, [feed.items, filter, selected]);
+
+  const pendingCount = pending
+    ? pending.items.filter((i) => !knownIds.current.has(i.id)).length
+    : 0;
+  const todayKey = now ? dayKey(new Date(now).toISOString()) : null;
+
+  let lastDay = "";
 
   return (
     <div>
-      <div className="mb-4 flex flex-wrap items-center gap-2">
+      <div className="mb-2 flex flex-wrap items-center gap-2">
         {FILTERS.map((f) => (
           <button
             key={f.id}
@@ -114,90 +184,148 @@ export default function LiveFeed({ initial }: { initial: LiveFeedData }) {
         )}
       </div>
 
+      <div className="mb-4 flex gap-1.5 overflow-x-auto pb-1" aria-label="סינון לפי משתתף">
+        {participants.map((p) => (
+          <button
+            key={p.id}
+            onClick={() => {
+              setWho(who === p.id ? null : p.id);
+              setShown(40);
+            }}
+            title={`${p.name_he}${p.party_he ? ` · ${p.party_he}` : ""}`}
+            className={`flex shrink-0 items-center gap-1.5 rounded-full border py-0.5 pl-2.5 pr-0.5 text-xs font-bold transition-all ${
+              who === p.id
+                ? "border-brand bg-brand-wash text-brand-deep"
+                : "border-line bg-card text-ink-soft hover:border-brand"
+            }`}
+          >
+            {p.avatar ? (
+              // eslint-disable-next-line @next/next/no-img-element
+              <img src={p.avatar} alt="" className="h-7 w-7 rounded-full" loading="lazy" />
+            ) : (
+              <span className="h-7 w-7 rounded-full bg-brand-wash" />
+            )}
+            {p.name_he.split(" ").slice(-1)[0]}
+          </button>
+        ))}
+        {who && (
+          <button
+            onClick={() => setWho(null)}
+            className="shrink-0 rounded-full px-2.5 py-0.5 text-xs font-bold text-coral-deep hover:bg-coral/10"
+          >
+            נקה ✕
+          </button>
+        )}
+      </div>
+
+      {pendingCount > 0 && (
+        <button
+          onClick={applyPending}
+          className="mb-3 w-full rounded-full bg-brand px-4 py-2 text-sm font-bold text-white shadow-sm hover:bg-brand-deep"
+        >
+          {pendingCount === 1 ? "פריט חדש אחד" : `${pendingCount} פריטים חדשים`} · להצגה
+        </button>
+      )}
+
       {items.length === 0 ? (
         <div className="rounded-2xl border border-line bg-card p-8 text-center text-ink-soft">
-          עוד אין פריטים בפיד. האיסוף רץ כל 20 דקות, הפריטים הראשונים בדרך.
+          {selected
+            ? `אין עדיין פריטים של ${selected.name_he} בחתך הזה.`
+            : "עוד אין פריטים בפיד. האיסוף רץ כל 20 דקות, הפריטים הראשונים בדרך."}
         </div>
       ) : (
         <ol className="space-y-3">
-          {items.slice(0, shown).map((it) => (
-            <li
-              key={it.id}
-              className="rounded-2xl border border-line bg-card p-4 shadow-sm transition-shadow hover:shadow-md"
-            >
-              {it.kind === "post" ? (
-                <div className="flex gap-3">
-                  {it.avatar ? (
-                    // eslint-disable-next-line @next/next/no-img-element
-                    <img
-                      src={it.avatar}
-                      alt=""
-                      className="h-11 w-11 shrink-0 rounded-full border border-line"
-                      loading="lazy"
-                    />
+          {items.slice(0, shown).map((it) => {
+            const day = dayKey(it.date);
+            const sep = todayKey && day !== lastDay;
+            lastDay = day;
+            return (
+              <li key={it.id}>
+                {sep && (
+                  <div className="mb-3 mt-5 flex items-center gap-3 first:mt-0">
+                    <span className="text-sm font-black text-ink">{dayLabel(day, todayKey)}</span>
+                    <span className="h-px flex-1 bg-line" />
+                  </div>
+                )}
+                <article className="rounded-2xl border border-line bg-card p-4 shadow-sm transition-shadow hover:shadow-md">
+                  {it.kind === "post" ? (
+                    <div className="flex gap-3">
+                      {it.avatar ? (
+                        // eslint-disable-next-line @next/next/no-img-element
+                        <img
+                          src={it.avatar}
+                          alt=""
+                          className="h-11 w-11 shrink-0 rounded-full border border-line"
+                          loading="lazy"
+                        />
+                      ) : (
+                        <div className="h-11 w-11 shrink-0 rounded-full bg-brand-wash" />
+                      )}
+                      <div className="min-w-0 flex-1">
+                        <div className="flex flex-wrap items-baseline gap-x-2 gap-y-0.5">
+                          <span className="font-bold text-ink">{it.author}</span>
+                          {it.party && (
+                            <span className="rounded-full bg-brand-wash px-2 py-0.5 text-[11px] font-bold text-brand-deep">
+                              {it.party}
+                            </span>
+                          )}
+                          {it.isRepost && (
+                            <span className="text-[11px] text-ink-faint">ריפוסט</span>
+                          )}
+                          <a
+                            href={it.url}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="mr-auto text-xs text-ink-faint hover:text-brand"
+                            suppressHydrationWarning
+                          >
+                            {now ? relativeHe(it.date, now) : it.date.slice(11, 16)} ↗
+                          </a>
+                        </div>
+                        <p
+                          className="mt-1 whitespace-pre-line break-words text-[15px] leading-relaxed text-ink"
+                          dir="auto"
+                        >
+                          {it.text}
+                        </p>
+                        <div className="mt-2 flex gap-4 text-xs text-ink-faint">
+                          {fmtNum(it.views) && <span>{fmtNum(it.views)} צפיות</span>}
+                          {fmtNum(it.likes) && <span>{fmtNum(it.likes)} לייקים</span>}
+                          {fmtNum(it.reposts) && <span>{fmtNum(it.reposts)} ריפוסטים</span>}
+                        </div>
+                      </div>
+                    </div>
                   ) : (
-                    <div className="h-11 w-11 shrink-0 rounded-full bg-brand-wash" />
-                  )}
-                  <div className="min-w-0 flex-1">
-                    <div className="flex flex-wrap items-baseline gap-x-2 gap-y-0.5">
-                      <span className="font-bold text-ink">{it.author}</span>
-                      {it.party && (
-                        <span className="rounded-full bg-brand-wash px-2 py-0.5 text-[11px] font-bold text-brand-deep">
-                          {it.party}
+                    <div>
+                      <div className="flex flex-wrap items-baseline gap-x-2 gap-y-0.5">
+                        <span
+                          className={`rounded-full px-2 py-0.5 text-[11px] font-bold ${
+                            SOURCE_BADGE[it.source] ?? "bg-brand-wash text-brand-deep"
+                          }`}
+                        >
+                          {it.sourceName ?? it.source}
                         </span>
-                      )}
-                      {it.isRepost && (
-                        <span className="text-[11px] text-ink-faint">ריפוסט</span>
-                      )}
+                        <span className="mr-auto text-xs text-ink-faint" suppressHydrationWarning>
+                          {now ? relativeHe(it.date, now) : it.date.slice(11, 16)}
+                        </span>
+                      </div>
                       <a
                         href={it.url}
                         target="_blank"
                         rel="noopener noreferrer"
-                        className="mr-auto text-xs text-ink-faint hover:text-brand"
-                        suppressHydrationWarning
+                        className="mt-1 block font-bold leading-snug text-ink hover:text-brand-deep"
                       >
-                        {now ? relativeHe(it.date, now) : it.date.slice(11, 16)} ↗
+                        {it.title}
                       </a>
+                      {it.text && (
+                        <p className="mt-1 text-sm leading-relaxed text-ink-soft">{it.text}</p>
+                      )}
                     </div>
-                    <p className="mt-1 whitespace-pre-line break-words text-[15px] leading-relaxed text-ink" dir="auto">
-                      {it.text}
-                    </p>
-                    <div className="mt-2 flex gap-4 text-xs text-ink-faint">
-                      {fmtNum(it.views) && <span>{fmtNum(it.views)} צפיות</span>}
-                      {fmtNum(it.likes) && <span>{fmtNum(it.likes)} לייקים</span>}
-                      {fmtNum(it.reposts) && <span>{fmtNum(it.reposts)} ריפוסטים</span>}
-                    </div>
-                  </div>
-                </div>
-              ) : (
-                <div>
-                  <div className="flex flex-wrap items-baseline gap-x-2 gap-y-0.5">
-                    <span
-                      className={`rounded-full px-2 py-0.5 text-[11px] font-bold ${
-                        SOURCE_BADGE[it.source] ?? "bg-brand-wash text-brand-deep"
-                      }`}
-                    >
-                      {it.sourceName ?? it.source}
-                    </span>
-                    <span className="mr-auto text-xs text-ink-faint" suppressHydrationWarning>
-                      {now ? relativeHe(it.date, now) : it.date.slice(11, 16)}
-                    </span>
-                  </div>
-                  <a
-                    href={it.url}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className="mt-1 block font-bold leading-snug text-ink hover:text-brand-deep"
-                  >
-                    {it.title}
-                  </a>
-                  {it.text && (
-                    <p className="mt-1 text-sm leading-relaxed text-ink-soft">{it.text}</p>
                   )}
-                </div>
-              )}
-            </li>
-          ))}
+                </article>
+              </li>
+            );
+          })}
         </ol>
       )}
 
