@@ -59,8 +59,34 @@ const today = israelDayKey(new Date().toISOString());
 const digestStale =
   feed.digest?.date !== today ||
   Date.now() - new Date(feed.digest?.at ?? 0).getTime() > 2 * 3600000;
-if (pending.length === 0 && !digestStale) {
-  console.log("nothing to edit");
+
+// Quiet-hour watch: the feed should not go silent for more than an hour
+// while there is any raw material to judge.
+const QUIET_MS = 55 * 60000;
+// The hourly guarantee applies to Israel waking hours only; nights flow naturally.
+const ilHour = Number(
+  new Intl.DateTimeFormat("en-GB", { hour: "numeric", hour12: false, timeZone: "Asia/Jerusalem" }).format(new Date()),
+);
+const nightIL = ilHour < 7;
+const NEVER_RESCUE = new Set(["off-topic", "opinion", "photo", "congrats"]);
+const lastKeptMs = Math.max(
+  0,
+  ...feed.items.filter((it) => it.edit?.keep).map((it) => new Date(it.date).getTime()),
+);
+const quiet = !nightIL && Date.now() - lastKeptMs > QUIET_MS;
+const rescuePool = quiet && pending.length === 0
+  ? feed.items
+      .filter(
+        (it) =>
+          it.edit &&
+          !it.edit.keep &&
+          !NEVER_RESCUE.has(it.edit.topic) &&
+          Date.now() - new Date(it.date).getTime() < 6 * 3600000,
+      )
+      .slice(0, 8)
+  : [];
+if (pending.length === 0 && !digestStale && rescuePool.length === 0) {
+  console.log("nothing to edit" + (quiet ? " (quiet hour, no rescue candidates)" : ""));
   process.exit(0);
 }
 
@@ -107,19 +133,38 @@ const payload = pending.map((it) => ({
 }));
 
 const t0 = Date.now();
-let valid0 = [];
+let edits = [];
 if (pending.length > 0) {
-  const prompt = `${CHARTER}\n\nאשכולות קיימים לשימוש חוזר: ${knownTopics.join(", ")}\n\nהפריטים:\n${JSON.stringify(payload, null, 1)}`;
-  const { edits } = runClaude(prompt);
-  if (!Array.isArray(edits)) throw new Error("editor returned no edits");
-  valid0 = edits;
+  const quietNote = quiet
+    ? "\n\nהערה: הפיד שקט מעל שעה. ודא שלפחות פריט אחד מהאצווה נשמר, החדשותי והמבוסס ביותר, גם אם גבולי, עם interest אמיתי (נמוך אם מגיע לו נמוך)."
+    : "";
+  const prompt = `${CHARTER}${quietNote}\n\nאשכולות קיימים לשימוש חוזר: ${knownTopics.join(", ")}\n\nהפריטים:\n${JSON.stringify(payload, null, 1)}`;
+  const out = runClaude(prompt);
+  if (!Array.isArray(out.edits)) throw new Error("editor returned no edits");
+  edits = out.edits;
+} else if (rescuePool.length > 0) {
+  // Quiet hour with nothing new: re-judge recently rejected borderline items
+  // and promote the single most defensible one.
+  const rp = rescuePool.map((it) => ({
+    id: it.id,
+    kind: it.kind,
+    who: it.kind === "post" ? `${it.author} (${it.party ?? ""})` : it.sourceName ?? it.source,
+    title: it.title ?? null,
+    text: (it.text ?? "").slice(0, 600),
+    date: it.date,
+  }));
+  const out = runClaude(
+    `${CHARTER}\n\nהפיד שקט מעל שעה ואין פריטים חדשים. לפניך פריטים שנפסלו קודם כגבוליים. בחר את האחד (ורק אחד) שהכי קרוב לחדשות ממשיות ושמור אותו עם facts ראויות ו-interest אמיתי; לכל השאר החזר keep=false. אם אף אחד אינו ראוי בשום אופן, החזר את כולם keep=false.\n\nהפריטים:\n${JSON.stringify(rp, null, 1)}`,
+  );
+  if (Array.isArray(out.edits)) edits = out.edits;
 }
-const edits = valid0;
-const known = new Set(pending.map((i) => i.id));
+const known = new Set([...pending, ...rescuePool].map((i) => i.id));
 const valid = edits.filter(
   (e) => known.has(e.id) && typeof e.keep === "boolean" && (e.keep === false || (e.facts && e.topic)),
 );
-console.log(`edited ${valid.length}/${pending.length} in ${Math.round((Date.now() - t0) / 1000)}s`);
+console.log(
+  `edited ${valid.length}/${pending.length}${rescuePool.length ? ` (rescue pool ${rescuePool.length})` : ""} in ${Math.round((Date.now() - t0) / 1000)}s`,
+);
 
 if (process.argv.includes("--dry")) {
   console.log(JSON.stringify(valid, null, 1));

@@ -51,6 +51,9 @@ const SOURCE_BADGE: Record<string, string> = {
   n12: "bg-brand-wash text-brand-deep",
   haaretz: "bg-ink/10 text-ink",
   srugim: "bg-mint/10 text-mint",
+  kikar: "bg-sun/25 text-ink",
+  maariv: "bg-brand-wash text-brand-deep",
+  israelhayom: "bg-ink/10 text-ink",
 };
 
 function relativeHe(iso: string, now: number): string {
