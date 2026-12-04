@@ -2,298 +2,196 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import KnessetNav from "@/components/KnessetNav";
 import KnessetFooter from "@/components/KnessetFooter";
-import PollsTable from "@/components/PollsTable";
-import Hemicycle from "@/components/Hemicycle";
-import PollTrends from "@/components/PollTrends";
-import BlocBar from "@/components/BlocBar";
-import CountUp from "@/components/CountUp";
 import ShareBar from "@/components/ShareBar";
-import ResultsStrip from "@/components/ResultsStrip";
-import {
-  fmtDate,
-  meta,
-  partyColor,
-  partyLists,
-  partyName,
-  pollEvents,
-  polls,
-  roundSeats,
-  seatAverages,
-  seatPolls,
-  seatTrends,
-  sourceUrl,
-} from "@/lib/elections";
-import { eventHe } from "@/lib/electionsHe";
-import sourcesData from "@/data/elections/sources.json";
+import LiveFeed, { type LiveFeedData } from "@/components/LiveFeed";
+import { israelDayKey } from "@/lib/live/core.mjs";
+import { readFeed } from "@/lib/live/store.mjs";
+import timelineData from "@/data/elections/live_timeline.json";
+import participants from "@/data/elections/live_participants.json";
 
-const nQuotes = (sourcesData as { corpus: { records: number }[] }).corpus.reduce(
-  (s, c) => s + c.records,
-  0,
-);
+export const dynamic = "force-dynamic";
 
 export const metadata: Metadata = {
-  title: "בחירות2026 | כל המפלגות, המועמדים והסקרים במקום אחד",
+  title: "הרכבת הממשלה בשידור חי | בחירות2026",
   description:
-    "ממוצע הסקרים העדכני, רשימות המועמדים של כל המפלגות, כל הסקרים שפורסמו מאז 2022 וציטוטים מתועדים, עם תאריך ומקור לכל נתון. הבחירות לכנסת ה-26 · 27.10.2026.",
-  alternates: { canonical: "/" },
+    "פיד חי של המשא ומתן הקואליציוני אחרי בחירות 2026: ציוצים של איזנקוט, נתניהו, בנט, לפיד וכל השחקנים, וכותרות מ-ynet, הארץ, N12 וסרוגים. מתעדכן כל 20 דקות, עם RSS.",
+  alternates: {
+    canonical: "/",
+    types: { "application/rss+xml": "/live/rss.xml" },
+  },
 };
 
-/** 30 days back from the newest poll, so the average is data-anchored. */
-function windowStart(latest: string | null, days: number): string {
-  const d = new Date((latest ?? "2026-08-29") + "T00:00:00Z");
-  d.setUTCDate(d.getUTCDate() - days);
-  return d.toISOString().slice(0, 10);
-}
+const TAG_STYLE: Record<string, string> = {
+  דרמה: "bg-coral/10 text-coral-deep",
+  משבר: "bg-coral/10 text-coral-deep",
+  תוצאות: "bg-brand-wash text-brand-deep",
+  הצפוי: "bg-sun/20 text-ink",
+};
 
-const CARDS = [
-  {
-    href: "/knesset/lists",
-    emoji: "📋",
-    title: "רשימות המועמדים",
-    blurb: "כל הרשימות שפורסמו, שם-שם, עם תאריך עדכון ומקור לכל רשימה.",
-  },
-  {
-    href: "/knesset/polls/more",
-    emoji: "🧩",
-    title: "מי מרכיב ממשלה?",
-    blurb: "חשבון הקואליציות לפי הסקרים, מול מה שהמנהיגים באמת הצהירו.",
-  },
-  {
-    href: "/knesset/representation",
-    emoji: "🪑",
-    title: "מי תשב בכנסת",
-    blurb: "נשים, דתות, ערים, עובדות וקשרים, הרכב הכנסת הצפויה לפי הסקרים.",
-  },
-  {
-    href: "/knesset/quotes",
-    emoji: "🗣️",
-    title: "ציר הזמן של ההתבטאויות",
-    blurb: "מה המועמדים אמרו, מתי, ומה זה עשה להם בסקרים. עם מקור ושיתוף כתמונה.",
-  },
-  {
-    href: "/knesset/money",
-    emoji: "💰",
-    title: "מי מממן את המפלגות",
-    blurb: "הקופה הציבורית, הערבים הפרטיים של המפלגות החדשות והחובות, עם מקור לכל שקל.",
-  },
-  {
-    href: "/knesset/arab-media",
-    emoji: "📰",
-    title: "הבחירות בעיני התקשורת בערבית",
-    blurb: "מנצרת ועד מוסקבה: על מה כותבים כלי התקשורת בערבית, איך הם קוראים לישראל, ומאיזו מדינה כל אחד.",
-  },
-  {
-    href: "/knesset/markets",
-    emoji: "💸",
-    title: "שוקי חיזוי",
-    blurb: "מי יהיה רה״מ הבא לפי Polymarket ו-Kalshi: אנשים שמהמרים על זה בכסף.",
-  },
-  {
-    href: "/about",
-    emoji: "🧭",
-    title: "מתודולוגיה ומקורות",
-    blurb: "איך אנחנו אוספים, מה העקרונות, וכל המקורות, שקוף עד הסוף.",
-  },
+const MORE = [
+  { href: "/overview", emoji: "🧭", title: "הסקירה המלאה", blurb: "סקרים, רשימות, קואליציות ומי מממן" },
+  { href: "/knesset/results", emoji: "🗳️", title: "תוצאות הבחירות", blurb: "התוצאות הסופיות מול המדגמים" },
+  { href: "/knesset/polls/more", emoji: "🧩", title: "חשבון הקואליציות", blurb: "מי יכול להרכיב ממשלה, לפי ההצהרות" },
+  { href: "/knesset/markets", emoji: "💸", title: "שוקי חיזוי", blurb: "מי יהיה רה״מ לפי המהמרים בכסף אמיתי" },
 ];
 
-export default function KnessetOverview() {
-  const latestDate = seatPolls[0]?.date ?? null;
-  const since = windowStart(latestDate, 30);
-  const averages = seatAverages(since, true).filter((a) => a.avg >= 0.5);
-  const maxAvg = Math.max(...averages.map((a) => a.avg), 1);
-  const nCandidates = partyLists.reduce((s, p) => s + p.candidates.length, 0);
-  const recent = seatPolls.slice(0, 5);
-  const govAvgPolls = seatPolls.filter(
-    (p) => p.date && p.date >= since && p.gov_bloc != null,
-  );
-  const govAvg =
-    govAvgPolls.length > 0
-      ? govAvgPolls.reduce((s, p) => s + (p.gov_bloc ?? 0), 0) / govAvgPolls.length
-      : null;
-  const seatRound = roundSeats(averages.filter((a) => a.avg >= 1.5));
-  const trendSeries = seatTrends(8);
+const ELECTION_MS = new Date("2026-10-27T00:00:00+02:00").getTime();
+const DEADLINE_MS = new Date("2026-12-06T23:59:00+02:00").getTime();
+
+function daysSinceElection(now: number): number {
+  return Math.floor((now - ELECTION_MS) / 86400000);
+}
+
+/** The mandate-deadline chip, phrased for today. */
+function deadlineHe(now: number): string {
+  const d = Math.ceil((DEADLINE_MS - now) / 86400000);
+  if (d < 0) return "המנדט פג. ארכה אפשרית עד 20.12";
+  if (d === 0) return "תום המנדט היום. ארכה אפשרית עד 20.12";
+  if (d === 1) return "תום המנדט מחר. ארכה אפשרית עד 20.12";
+  if (d === 2) return "תום המנדט בעוד יומיים. ארכה אפשרית עד 20.12";
+  return `תום המנדט בעוד ${d} ימים. ארכה אפשרית עד 20.12`;
+}
+
+function fmtHe(dateIso: string, approx: boolean): string {
+  const d = new Date(dateIso + "T00:00:00Z");
+  const s = d.toLocaleDateString("he-IL", { day: "numeric", month: "long", timeZone: "UTC" });
+  return approx ? `בסביבות ${s}` : s;
+}
+
+export default async function LiveHome() {
+  let feed: LiveFeedData = { updatedAt: null, items: [] };
+  try {
+    feed = (await readFeed()) as LiveFeedData;
+  } catch {
+    // blob unavailable: render the page with an empty feed
+  }
+  const { events } = timelineData;
+  const now = Date.now();
 
   return (
     <main className="min-h-screen">
       <KnessetNav active="/" />
-      <ResultsStrip />
 
-      {/* hero */}
-      <section className="mx-auto max-w-6xl px-4 pb-8 pt-12">
-        <p className="font-bold text-brand">27 באוקטובר 2026 · בוחרים את הכנסת ה-26</p>
-        <h1 className="font-display mt-2 max-w-3xl text-4xl leading-[1.15] sm:text-6xl">
-          כל הדאטה של הבחירות.
-          <br />
-          <span className="squiggle">בלי אג'נדה.</span>
-        </h1>
-        <p className="mt-5 max-w-2xl text-lg leading-relaxed text-ink-soft">
-          רשימות המועמדים של כל המפלגות, כל סקר שפורסם מאז נובמבר 2022,
-          וההתבטאויות של המועמדים, הכול מתועד, מתוארך ומקושר למקור.
-          פרויקט עצמאי, בקוד פתוח, שלא מחבב אף מפלגה.
-        </p>
-        <div className="mt-6 flex flex-wrap items-center gap-4">
-          <Link
-            href="/knesset/polls"
-            className="rounded-2xl bg-brand px-7 py-3.5 text-lg font-black text-white shadow-lg shadow-brand/25 transition-all hover:-translate-y-0.5 hover:bg-brand-deep"
-          >
-            לכל הסקרים ←
-          </Link>
-          <ShareBar path="/" text="בחירות2026: כל הדאטה של הבחירות לכנסת ה-26, בלי אג'נדה:" />
+      <section className="mx-auto max-w-5xl px-4 pt-8">
+        <div className="flex items-center gap-2 text-sm font-bold text-coral-deep">
+          <span className="relative flex h-2.5 w-2.5">
+            <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-coral opacity-75" />
+            <span className="relative inline-flex h-2.5 w-2.5 rounded-full bg-coral" />
+          </span>
+          שידור חי · מתעדכן כל 20 דקות עד השבעת הממשלה
         </div>
-
-        <div className="mt-10 grid grid-cols-2 gap-3 sm:grid-cols-4">
-          {[
-            { n: seatPolls.length, label: "סקרי מנדטים", color: "text-brand" },
-            { n: polls.length - seatPolls.length, label: "סקרי תרחישים ושאלות", color: "text-mint" },
-            { n: nCandidates, label: "מועמדות ומועמדים", color: "text-coral" },
-            { n: nQuotes, label: "ציטוטים מתועדים", color: "text-ink" },
-          ].map((s, i) => (
-            <div
-              key={s.label}
-              className="anim-rise rounded-3xl border border-line bg-card p-5 text-center shadow-sm"
-              style={{ "--rise-delay": `${i * 90}ms` } as React.CSSProperties}
+        <div className="mt-2 flex flex-wrap items-end justify-between gap-x-6 gap-y-3">
+          <h1 className="font-display text-4xl leading-tight sm:text-5xl">
+            מי מרכיב כאן ממשלה?
+          </h1>
+          <div className="flex flex-wrap items-center gap-2">
+            <a
+              href="/live/rss.xml"
+              className="rounded-full bg-sun px-4 py-1.5 text-sm font-bold text-ink shadow-sm hover:bg-sun/80"
             >
-              <div className={`font-display text-4xl ${s.color}`}>
-                <CountUp value={s.n} />
+              RSS להרשמה
+            </a>
+            <a
+              href="#timeline"
+              className="rounded-full bg-card px-4 py-1.5 text-sm font-bold text-ink-soft shadow-sm hover:bg-brand-wash hover:text-brand-deep"
+            >
+              מה קרה עד כה ⌄
+            </a>
+          </div>
+        </div>
+        <div className="mt-3 flex flex-wrap gap-x-5 gap-y-1 text-sm text-ink-soft">
+          <span>
+            <b className="font-display text-xl text-brand">48</b> מנדטים חתומים לגוש איזנקוט
+          </span>
+          <span>
+            <b className="font-display text-xl text-coral-deep">13</b> חסרים ל-61, דרך רע"מ ויהדות התורה
+          </span>
+          <span>
+            <b className="font-display text-xl text-ink">6.12</b> {deadlineHe(now)}
+          </span>
+        </div>
+      </section>
+
+      {feed.digest && feed.digest.date === israelDayKey(new Date(now).toISOString()) && (
+        <section className="mx-auto mt-6 max-w-5xl px-4">
+          <div className="rounded-2xl border border-brand/20 bg-brand-wash p-4">
+            <div className="flex flex-wrap items-baseline gap-x-3">
+              <h2 className="font-display text-xl text-brand-deep">היום עד כה</h2>
+              <span className="text-xs text-ink-faint">
+                עודכן {new Date(feed.digest.at).toLocaleTimeString("he-IL", { hour: "2-digit", minute: "2-digit", timeZone: "Asia/Jerusalem" })}
+              </span>
+            </div>
+            <ul className="mt-2 space-y-1.5">
+              {feed.digest.bullets.map((b) => (
+                <li key={b} className="flex gap-2 text-[15px] leading-snug text-ink">
+                  <span className="mt-2 h-1.5 w-1.5 shrink-0 rounded-full bg-brand" />
+                  {b}
+                </li>
+              ))}
+            </ul>
+          </div>
+        </section>
+      )}
+
+      <section className="mx-auto mt-6 max-w-5xl px-4">
+        <LiveFeed initial={feed} participants={participants} />
+        <div className="mt-6">
+          <ShareBar
+            path="/"
+            text="הרכבת הממשלה בשידור חי: הציוצים של כל השחקנים והכותרות, במקום אחד, מתעדכן כל 20 דקות:"
+          />
+        </div>
+      </section>
+
+      <section id="timeline" className="mx-auto mt-12 max-w-5xl scroll-mt-20 px-4">
+        <h2 className="font-display text-2xl">ציר הדרמה, מהקלפי ועד היום</h2>
+        <p className="mt-1 text-sm text-ink-soft">
+          {daysSinceElection(now)} ימים בלי ממשלה: מהתוצאות, דרך 67 הממליצים והפוטש בביחד, ועד קו הסיום של המנדט.
+        </p>
+        <ol className="mt-4 space-y-0 border-r-2 border-line pr-5">
+          {events.map((e) => (
+            <li key={e.date + e.title} className="relative pb-6 last:pb-0">
+              <span className="absolute -right-[27px] top-1.5 h-3 w-3 rounded-full border-2 border-paper bg-brand" />
+              <div className="flex flex-wrap items-baseline gap-x-2 gap-y-1">
+                <span className="text-xs font-bold text-ink-faint">{fmtHe(e.date, e.approx)}</span>
+                <span
+                  className={`rounded-full px-2 py-0.5 text-[11px] font-bold ${
+                    TAG_STYLE[e.tag] ?? "bg-brand-wash text-brand-deep"
+                  }`}
+                >
+                  {e.tag}
+                </span>
               </div>
-              <div className="mt-1 text-xs font-bold text-ink-faint">{s.label}</div>
-            </div>
-          ))}
-        </div>
-      </section>
-
-      {/* the Knesset, visualized */}
-      <section className="mx-auto max-w-6xl px-4 pb-10">
-        <div className="grid gap-4 lg:grid-cols-5">
-          <div className="anim-rise rounded-3xl border border-line bg-card p-6 shadow-sm lg:col-span-3">
-            <h2 className="font-display text-2xl">ככה תיראה הכנסת</h2>
-            <p className="mt-1 text-sm text-ink-soft">
-              120 המנדטים לפי ממוצע הסקרים של 30 הימים האחרונים, מעוגלים בשיטת
-              השארית הגדולה. הקואליציה היוצאת יושבת מימין.
-            </p>
-            <div className="mt-4">
-              <Hemicycle seats={seatRound} />
-            </div>
-          </div>
-          <div className="anim-rise flex flex-col gap-4 lg:col-span-2" style={{ "--rise-delay": "120ms" } as React.CSSProperties}>
-            <div className="rounded-3xl border border-line bg-card p-6 shadow-sm">
-              <h2 className="font-display text-2xl">שאלת ה-61</h2>
-              <p className="mt-1 text-sm text-ink-soft">מי חוצה את קו הרוב?</p>
-              <div className="mt-4">
-                <BlocBar seats={seatRound} />
-              </div>
-            </div>
-          </div>
-        </div>
-      </section>
-
-      {/* trends */}
-      <section className="mx-auto max-w-6xl px-4 pb-10">
-        <div className="anim-rise rounded-3xl border border-line bg-card p-6 shadow-sm sm:p-8">
-          <div className="flex flex-wrap items-baseline justify-between gap-2">
-            <h2 className="font-display text-2xl">מי עולה, מי יורד · 2026</h2>
-            <span className="text-sm text-ink-faint">ממוצע נגרר 14 יום, דגימה שבועית · העבירו עכבר לפירוט</span>
-          </div>
-          <div className="mt-5">
-            <PollTrends series={trendSeries} />
-          </div>
-        </div>
-      </section>
-
-      {/* polling average */}
-      <section className="mx-auto max-w-6xl px-4 pb-10">
-        <div className="rounded-3xl border border-line bg-card p-6 shadow-sm sm:p-8">
-          <div className="flex flex-wrap items-baseline justify-between gap-2">
-            <h2 className="font-display text-2xl">ממוצע הסקרים · 30 הימים האחרונים</h2>
-            <span className="text-sm text-ink-faint">
-              {latestDate && <>עדכני ל-{fmtDate(latestDate, "")} · </>}
-              <a href={sourceUrl("polls_2026")} target="_blank" rel="noopener noreferrer" className="underline hover:text-brand">
-                מקור
-              </a>
-            </span>
-          </div>
-          <p className="mt-1 text-sm text-ink-soft">
-            ממוצע מנדטים פשוט לכל מפלגה על פני הסקרים שכללו אותה
-            {govAvg !== null && (
-              <> · גוש הקואליציה היוצאת: <b>{govAvg.toFixed(1)}</b> מנדטים בממוצע</>
-            )}
-          </p>
-          <div className="mt-6 space-y-2.5">
-            {averages.map((a) => (
-              <div
-                key={a.key}
-                className="group flex items-center gap-3 text-sm"
-                title={`${partyName(a.key)}: ממוצע ${a.avg.toFixed(1)} מנדטים`}
+              <h3 className="mt-0.5 font-bold text-ink">{e.title}</h3>
+              <p className="mt-1 max-w-3xl text-sm leading-relaxed text-ink-soft">{e.body}</p>
+              <a
+                href={e.source_url}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="mt-1 inline-block text-xs font-bold text-brand hover:text-brand-deep"
               >
-                <span className="w-44 shrink-0 truncate font-bold sm:w-52">
-                  {partyName(a.key)}
-                </span>
-                <div className="h-3.5 flex-1 overflow-hidden rounded-full bg-paper">
-                  <div
-                    className="anim-grow-x h-full rounded-full transition-all group-hover:opacity-80"
-                    style={{
-                      width: `${(a.avg / maxAvg) * 100}%`,
-                      backgroundColor: partyColor(a.key),
-                    }}
-                  />
-                </div>
-                <span className="w-10 shrink-0 text-left font-black tabular-nums">
-                  {a.avg.toFixed(1)}
-                </span>
-              </div>
-            ))}
-          </div>
-        </div>
+                מקור: {e.source_name} ↗
+              </a>
+            </li>
+          ))}
+        </ol>
       </section>
 
-      {/* latest polls */}
-      <section className="mx-auto max-w-6xl px-4 pb-10">
-        <div className="mb-4 flex items-baseline justify-between">
-          <h2 className="font-display text-2xl">הסקרים האחרונים</h2>
-          <Link href="/knesset/polls" className="text-sm font-bold text-brand underline underline-offset-4 hover:text-brand-deep">
-            לכל {seatPolls.length} סקרי המנדטים ←
-          </Link>
-        </div>
-        <PollsTable polls={recent} />
-      </section>
-
-      {/* section cards */}
-      <section className="mx-auto max-w-6xl px-4 pb-10">
-        <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
-          {CARDS.map((c) => (
+      <section className="mx-auto mt-12 max-w-5xl px-4 pb-12">
+        <h2 className="font-display text-2xl">כל הדאטה של הבחירות</h2>
+        <div className="mt-4 grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+          {MORE.map((c) => (
             <Link
               key={c.href}
               href={c.href}
-              className="group rounded-3xl border border-line bg-card p-6 shadow-sm transition-all hover:-translate-y-1 hover:border-brand hover:shadow-lg hover:shadow-brand/10"
+              className="rounded-2xl border border-line bg-card p-4 shadow-sm transition-all hover:-translate-y-0.5 hover:border-brand hover:shadow-md"
             >
-              <span className="text-3xl">{c.emoji}</span>
-              <h3 className="font-display mt-3 text-xl group-hover:text-brand">
-                {c.title} ←
-              </h3>
-              <p className="mt-2 text-sm leading-relaxed text-ink-soft">{c.blurb}</p>
+              <div className="text-2xl">{c.emoji}</div>
+              <div className="mt-1 font-bold text-ink">{c.title}</div>
+              <div className="mt-1 text-sm leading-snug text-ink-soft">{c.blurb}</div>
             </Link>
           ))}
         </div>
-      </section>
-
-      {/* campaign timeline */}
-      <section className="mx-auto max-w-6xl px-4 pb-12">
-        <details className="rounded-3xl border border-line bg-card p-6 shadow-sm">
-          <summary className="font-display cursor-pointer text-xl">
-            📅 ציר הזמן של הקמפיין ({pollEvents.length} אירועים)
-          </summary>
-          <ul className="mt-5 space-y-3 border-r-2 border-brand-wash pr-4 text-sm leading-relaxed">
-            {pollEvents.map((e, i) => (
-              <li key={i} className="relative flex gap-3">
-                <span className="absolute -right-[1.35rem] top-1.5 h-2.5 w-2.5 rounded-full bg-brand" />
-                <span className="w-20 shrink-0 font-black text-ink-faint">
-                  {fmtDate(e.date, e.date_raw)}
-                </span>
-                <span className="text-ink-soft">{eventHe(e.event)}</span>
-              </li>
-            ))}
-          </ul>
-        </details>
       </section>
 
       <KnessetFooter />

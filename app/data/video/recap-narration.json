@@ -1,0 +1,31 @@
+{
+ "_comment": "Narration for /video/recap: the last five days of the coalition drama, viral news-reel cut. Hook first, short punchy sentences. Numbers written as words for gender agreement; scene timing in RecapVideo.tsx follows durations.json from tts_narration.py.",
+ "voice": "he-IL-AvriNeural",
+ "rate": "+12%",
+ "segments": [
+  {
+   "id": "hook",
+   "text": "המפלגה של נפתלי בנט זרקה את נפתלי בנט. איך הגענו לזה? חמישה ימים של דרמה. בדקה אחת."
+  },
+  {
+   "id": "unity",
+   "text": "עשרים ותשעה בנובמבר. מגעי האחדות קורסים. נתניהו מוכן לרוטציה, אבל רק אם הוא נשאר ראש ממשלה בינתיים. איזנקוט אומר לא."
+  },
+  {
+   "id": "deal",
+   "text": "אחד בדצמבר. איזנקוט חותם עם ביחד. ארבעים ושמונה מנדטים ביד. חסרים שלושה עשר."
+  },
+  {
+   "id": "redline",
+   "text": "שניים בדצמבר. בנט מכריז: לא נשען על הרשימה המשותפת. הגוש נתקע."
+  },
+  {
+   "id": "putsch",
+   "text": "שלושה בדצמבר. פוטש. שישה חברי כנסת נפרדים מבנט וממשיכים בלעדיו. בנט מגיב: אני נשאר. אבל עם מי?"
+  },
+  {
+   "id": "outro",
+   "text": "ועכשיו? המפתח אצל הרבנים של יהדות התורה, והשעון מתקתק. המנדט פג בשישה בדצמבר. כל ציוץ וכל כותרת, בשידור חי, בקישור."
+  }
+ ]
+}
