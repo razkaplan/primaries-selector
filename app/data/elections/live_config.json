@@ -38,11 +38,6 @@
       "id": "maariv",
       "name": "מעריב",
       "url": "https://www.maariv.co.il/Rss/RssFeedsPolitiMedini"
-    },
-    {
-      "id": "israelhayom",
-      "name": "ישראל היום",
-      "url": "https://www.israelhayom.co.il/rss.xml"
     }
   ],
   "keywords": [
