@@ -34,6 +34,23 @@ const MORE = [
   { href: "/knesset/markets", emoji: "💸", title: "שוקי חיזוי", blurb: "מי יהיה רה״מ לפי המהמרים בכסף אמיתי" },
 ];
 
+const ELECTION_MS = new Date("2026-10-27T00:00:00+02:00").getTime();
+const DEADLINE_MS = new Date("2026-12-06T23:59:00+02:00").getTime();
+
+function daysSinceElection(now: number): number {
+  return Math.floor((now - ELECTION_MS) / 86400000);
+}
+
+/** The mandate-deadline chip, phrased for today. */
+function deadlineHe(now: number): string {
+  const d = Math.ceil((DEADLINE_MS - now) / 86400000);
+  if (d < 0) return "המנדט פג. ארכה אפשרית עד 20.12";
+  if (d === 0) return "תום המנדט היום. ארכה אפשרית עד 20.12";
+  if (d === 1) return "תום המנדט מחר. ארכה אפשרית עד 20.12";
+  if (d === 2) return "תום המנדט בעוד יומיים. ארכה אפשרית עד 20.12";
+  return `תום המנדט בעוד ${d} ימים. ארכה אפשרית עד 20.12`;
+}
+
 function fmtHe(dateIso: string, approx: boolean): string {
   const d = new Date(dateIso + "T00:00:00Z");
   const s = d.toLocaleDateString("he-IL", { day: "numeric", month: "long", timeZone: "UTC" });
@@ -48,6 +65,7 @@ export default async function LiveHome() {
     // blob unavailable: render the page with an empty feed
   }
   const { events } = timelineData;
+  const now = Date.now();
 
   return (
     <main className="min-h-screen">
@@ -88,7 +106,7 @@ export default async function LiveHome() {
             <b className="font-display text-xl text-coral-deep">13</b> חסרים ל-61, דרך רע"מ ויהדות התורה
           </span>
           <span>
-            <b className="font-display text-xl text-ink">6.12</b> תום המנדט, ארכה אפשרית עד 20.12
+            <b className="font-display text-xl text-ink">6.12</b> {deadlineHe(now)}
           </span>
         </div>
       </section>
@@ -106,7 +124,7 @@ export default async function LiveHome() {
       <section id="timeline" className="mx-auto mt-12 max-w-5xl scroll-mt-20 px-4">
         <h2 className="font-display text-2xl">ציר הדרמה, מהקלפי ועד היום</h2>
         <p className="mt-1 text-sm text-ink-soft">
-          37 ימים בלי ממשלה: מהתוצאות, דרך 67 הממליצים והפוטש בביחד, ועד קו הסיום של המנדט.
+          {daysSinceElection(now)} ימים בלי ממשלה: מהתוצאות, דרך 67 הממליצים והפוטש בביחד, ועד קו הסיום של המנדט.
         </p>
         <ol className="mt-4 space-y-0 border-r-2 border-line pr-5">
           {events.map((e) => (
