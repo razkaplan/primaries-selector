@@ -134,6 +134,11 @@ export function mergeFeed(existing, incoming, cap = 800) {
 
 /* ------------------------------------------------------------------ editor */
 
+/** The Israel-calendar day (YYYY-MM-DD) an ISO instant falls on. */
+export function israelDayKey(iso) {
+  return new Date(iso).toLocaleDateString("en-CA", { timeZone: "Asia/Jerusalem" });
+}
+
 /** Items that still await the editorial pass. */
 export function pendingEdits(items, cap = 40) {
   return (items ?? []).filter((it) => !it.edit).slice(0, cap);
@@ -219,10 +224,16 @@ export function groupTopics(items) {
         (m, x) => (String(x.date) > m ? String(x.date) : m),
         String(primary.date),
       );
-      const also = sorted.slice(1, 5).map((x) => ({
-        label: x.kind === "post" ? x.author ?? x.handle : x.sourceName ?? x.source,
-        url: x.url,
-      }));
+      const seen = new Set([
+        sorted[0].kind === "post" ? sorted[0].author ?? sorted[0].handle : sorted[0].sourceName ?? sorted[0].source,
+      ]);
+      const also = [];
+      for (const x of sorted.slice(1)) {
+        const label = x.kind === "post" ? x.author ?? x.handle : x.sourceName ?? x.source;
+        if (seen.has(label) || also.length >= 4) continue;
+        seen.add(label);
+        also.push({ label, url: x.url });
+      }
       if (also.length) primary.also = also;
       out.push(primary);
     }

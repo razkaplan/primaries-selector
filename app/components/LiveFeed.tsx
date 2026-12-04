@@ -28,6 +28,7 @@ export interface LiveItem {
 export interface LiveFeedData {
   updatedAt: string | null;
   items: LiveItem[];
+  digest?: { date: string; at: string; bullets: string[] };
 }
 
 export interface Participant {

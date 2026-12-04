@@ -25,7 +25,7 @@ for (const line of readFileSync(join(APP, ".env.local"), "utf8").split("\n")) {
 const { readFeed, readState, writeFeed } = await import(
   join(APP, "lib/live/store.mjs")
 );
-const { applyEdits, mergeFeed, pendingEdits } = await import(
+const { applyEdits, israelDayKey, mergeFeed, pendingEdits, rankFeed } = await import(
   join(APP, "lib/live/core.mjs")
 );
 
@@ -55,9 +55,38 @@ if (state.stopped) {
 
 const feed = await readFeed();
 const pending = pendingEdits(feed.items, BATCH);
-if (pending.length === 0) {
+const today = israelDayKey(new Date().toISOString());
+const digestStale =
+  feed.digest?.date !== today ||
+  Date.now() - new Date(feed.digest?.at ?? 0).getTime() > 2 * 3600000;
+if (pending.length === 0 && !digestStale) {
   console.log("nothing to edit");
   process.exit(0);
+}
+
+function runClaude(prompt) {
+  const raw = execFileSync(
+    CLAUDE,
+    ["-p", "--model", "sonnet", "--output-format", "text"],
+    { input: prompt, encoding: "utf8", timeout: 600000, maxBuffer: 10 * 1024 * 1024 },
+  );
+  return JSON.parse(raw.slice(raw.indexOf("{"), raw.lastIndexOf("}") + 1));
+}
+
+/** 3-4 dry bullets summarizing today's kept items, most important first. */
+function buildDigest(items) {
+  const todays = rankFeed(
+    items.filter((it) => it.edit?.keep && israelDayKey(it.date) === today),
+  ).slice(0, 25);
+  if (todays.length < 3) return null;
+  const lines = todays.map((it) => `- (${it.edit.interest}) ${it.edit.facts}`);
+  const { bullets } = runClaude(
+    `אתה עורך ראשי בדסק חדשות ניטרלי. לפניך שורות העובדות שפורסמו היום על המשא ומתן הקואליציוני בישראל, עם ציון עניין. כתוב "סיכום היום" בשלוש עד ארבע נקודות, מהחשובה ביותר ומטה: כל נקודה משפט אחד יבש ומיוחס, עד 130 תווים, בלי מילות מסגור ורגש, בלי כפילויות, ועם איחוד של שורות שחוזרות על אותו סיפור. ענה אך ורק JSON תקין: {"bullets":["...","..."]}.
+
+${lines.join("\n")}`,
+  );
+  if (!Array.isArray(bullets) || bullets.length < 2) return null;
+  return { date: today, at: new Date().toISOString(), bullets: bullets.slice(0, 4) };
 }
 
 const knownTopics = [
@@ -77,17 +106,15 @@ const payload = pending.map((it) => ({
   date: it.date,
 }));
 
-const prompt = `${CHARTER}\n\nאשכולות קיימים לשימוש חוזר: ${knownTopics.join(", ")}\n\nהפריטים:\n${JSON.stringify(payload, null, 1)}`;
 const t0 = Date.now();
-const raw = execFileSync(
-  CLAUDE,
-  ["-p", "--model", "sonnet", "--output-format", "text"],
-  { input: prompt, encoding: "utf8", timeout: 600000, maxBuffer: 10 * 1024 * 1024 },
-);
-
-const jsonText = raw.slice(raw.indexOf("{"), raw.lastIndexOf("}") + 1);
-const { edits } = JSON.parse(jsonText);
-if (!Array.isArray(edits) || edits.length === 0) throw new Error("editor returned no edits");
+let valid0 = [];
+if (pending.length > 0) {
+  const prompt = `${CHARTER}\n\nאשכולות קיימים לשימוש חוזר: ${knownTopics.join(", ")}\n\nהפריטים:\n${JSON.stringify(payload, null, 1)}`;
+  const { edits } = runClaude(prompt);
+  if (!Array.isArray(edits)) throw new Error("editor returned no edits");
+  valid0 = edits;
+}
+const edits = valid0;
 const known = new Set(pending.map((i) => i.id));
 const valid = edits.filter(
   (e) => known.has(e.id) && typeof e.keep === "boolean" && (e.keep === false || (e.facts && e.topic)),
@@ -103,7 +130,13 @@ if (process.argv.includes("--dry")) {
 const fresh = await readFeed();
 const merged = mergeFeed(fresh.items, [], 800);
 const updated = applyEdits(merged, valid);
-await writeFeed({ updatedAt: new Date().toISOString(), items: updated });
+let digest = fresh.digest;
+try {
+  digest = buildDigest(updated) ?? digest;
+} catch (err) {
+  console.error("digest failed:", String(err).slice(0, 200));
+}
+await writeFeed({ updatedAt: new Date().toISOString(), items: updated, digest });
 
 appendFileSync(
   join(ROOT, "metrics/ledger.jsonl"),
@@ -111,7 +144,8 @@ appendFileSync(
     at: new Date().toISOString(),
     actor: "live-editor",
     action: "claude.headless.edit",
-    model: "haiku",
+    digest: Boolean(digest && digest.at > new Date(t0).toISOString()),
+    model: "sonnet",
     items: valid.length,
     dropped: valid.filter((e) => !e.keep).length,
     seconds: Math.round((Date.now() - t0) / 1000),

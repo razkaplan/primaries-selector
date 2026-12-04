@@ -4,6 +4,7 @@ import KnessetNav from "@/components/KnessetNav";
 import KnessetFooter from "@/components/KnessetFooter";
 import ShareBar from "@/components/ShareBar";
 import LiveFeed, { type LiveFeedData } from "@/components/LiveFeed";
+import { israelDayKey } from "@/lib/live/core.mjs";
 import { readFeed } from "@/lib/live/store.mjs";
 import timelineData from "@/data/elections/live_timeline.json";
 import participants from "@/data/elections/live_participants.json";
@@ -110,6 +111,27 @@ export default async function LiveHome() {
           </span>
         </div>
       </section>
+
+      {feed.digest && feed.digest.date === israelDayKey(new Date(now).toISOString()) && (
+        <section className="mx-auto mt-6 max-w-5xl px-4">
+          <div className="rounded-2xl border border-brand/20 bg-brand-wash p-4">
+            <div className="flex flex-wrap items-baseline gap-x-3">
+              <h2 className="font-display text-xl text-brand-deep">היום עד כה</h2>
+              <span className="text-xs text-ink-faint">
+                עודכן {new Date(feed.digest.at).toLocaleTimeString("he-IL", { hour: "2-digit", minute: "2-digit", timeZone: "Asia/Jerusalem" })}
+              </span>
+            </div>
+            <ul className="mt-2 space-y-1.5">
+              {feed.digest.bullets.map((b) => (
+                <li key={b} className="flex gap-2 text-[15px] leading-snug text-ink">
+                  <span className="mt-2 h-1.5 w-1.5 shrink-0 rounded-full bg-brand" />
+                  {b}
+                </li>
+              ))}
+            </ul>
+          </div>
+        </section>
+      )}
 
       <section className="mx-auto mt-6 max-w-5xl px-4">
         <LiveFeed initial={feed} participants={participants} />

@@ -144,7 +144,7 @@ export async function runCollect({ config, participants, apiKey }) {
   const existing = await readFeed();
   const before = existing.items.length;
   const items = mergeFeed(existing.items, [...newsItems, ...xItems], config.cap);
-  const feed = { updatedAt: new Date().toISOString(), items };
+  const feed = { updatedAt: new Date().toISOString(), items, digest: existing.digest };
   await writeFeed(feed);
 
   state.runs = [

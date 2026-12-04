@@ -106,6 +106,25 @@ test("groupTopics: same story across outlets collapses with alternate sources ke
   assert.ok(primary.also.every((a) => a.url && a.label));
 });
 
+test("israelDayKey: converts UTC instants to the Israel calendar day", async () => {
+  const { israelDayKey } = await corePromise;
+  assert.strictEqual(israelDayKey("2026-12-03T22:30:00Z"), "2026-12-04", "after midnight IL");
+  assert.strictEqual(israelDayKey("2026-12-03T21:30:00Z"), "2026-12-03", "before midnight IL");
+});
+
+test("groupTopics: also-chips are unique per outlet", async () => {
+  const { groupTopics } = await corePromise;
+  const items = [
+    edited("a", 70, { source: "srugim", sourceName: "סרוגים" }, { topic: "x" }),
+    edited("b", 60, { source: "srugim", sourceName: "סרוגים", date: h(2) }, { topic: "x" }),
+    edited("c", 50, { source: "ynet", sourceName: "ynet", date: h(3) }, { topic: "x" }),
+    edited("d", 40, { source: "ynet", sourceName: "ynet", date: h(4) }, { topic: "x" }),
+  ];
+  const out = groupTopics(items);
+  assert.strictEqual(out.length, 1);
+  assert.deepStrictEqual(out[0].also.map((a) => a.label), ["ynet"], "primary outlet and dupes excluded");
+});
+
 test("groupTopics: far-apart items with the same topic stay separate", async () => {
   const { groupTopics } = await corePromise;
   const items = [
