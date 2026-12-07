@@ -36,20 +36,9 @@ const MORE = [
 ];
 
 const ELECTION_MS = new Date("2026-10-27T00:00:00+02:00").getTime();
-const DEADLINE_MS = new Date("2026-12-06T23:59:00+02:00").getTime();
 
 function daysSinceElection(now: number): number {
   return Math.floor((now - ELECTION_MS) / 86400000);
-}
-
-/** The mandate-deadline chip, phrased for today. */
-function deadlineHe(now: number): string {
-  const d = Math.ceil((DEADLINE_MS - now) / 86400000);
-  if (d < 0) return "המנדט פג. ארכה אפשרית עד 20.12";
-  if (d === 0) return "תום המנדט היום. ארכה אפשרית עד 20.12";
-  if (d === 1) return "תום המנדט מחר. ארכה אפשרית עד 20.12";
-  if (d === 2) return "תום המנדט בעוד יומיים. ארכה אפשרית עד 20.12";
-  return `תום המנדט בעוד ${d} ימים. ארכה אפשרית עד 20.12`;
 }
 
 function fmtHe(dateIso: string, approx: boolean): string {
@@ -101,13 +90,13 @@ export default async function LiveHome() {
         </div>
         <div className="mt-3 flex flex-wrap gap-x-5 gap-y-1 text-sm text-ink-soft">
           <span>
-            <b className="font-display text-xl text-brand">48</b> מנדטים חתומים לגוש איזנקוט
+            <b className="font-display text-xl text-coral-deep">"עלה בידי"</b> הודעת איזנקוט לנשיא, 6.12, בלי ארכה
           </span>
           <span>
-            <b className="font-display text-xl text-coral-deep">13</b> חסרים ל-61, דרך רע"מ ויהדות התורה
+            <b className="font-display text-xl text-brand">{daysSinceElection(now)}</b> ימים מאז הבחירות
           </span>
           <span>
-            <b className="font-display text-xl text-ink">6.12</b> {deadlineHe(now)}
+            <b className="font-display text-xl text-ink">ההשבעה</b> הצבעת האמון בכנסת, המועד טרם נקבע
           </span>
         </div>
       </section>

@@ -1,10 +1,17 @@
-// Vercel Blob persistence for the live feed. Two documents:
-//   live/feed.json  - the merged feed items
+// Persistence for the live feed. Primary backend: the public repo's
+// `live-data` branch via the GitHub contents API (the Vercel Blob store was
+// suspended on 2026-12-06 when the account hit the free usage threshold, and
+// it blocked reads too). Documents:
+//   live/feed.json  - the merged feed items (+ the daily digest)
 //   live/state.json - collector state: pending snapshots, run log, stop flag
-import { head, put } from "@vercel/blob";
+// Writes are optimistic: the blob sha from the last read is sent with the PUT,
+// and on a conflict the write is retried once against the fresh sha
+// (last-writer-wins, like the old Blob backend; the 20-minute cycles are
+// idempotent and self-heal).
 
-const FEED_PATH = "live/feed.json";
-const STATE_PATH = "live/state.json";
+const REPO = "razkaplan/primaries-selector";
+const BRANCH = "live-data";
+const API = `https://api.github.com/repos/${REPO}/contents`;
 
 export const EMPTY_STATE = {
   stopped: false,
@@ -13,28 +20,77 @@ export const EMPTY_STATE = {
   runs: [],
 };
 
+const shaCache = new Map();
+
+function headers(extra = {}) {
+  const token = process.env.GITHUB_DATA_TOKEN;
+  return {
+    "User-Agent": "elections-live-feed",
+    ...(token ? { Authorization: `Bearer ${token}` } : {}),
+    ...extra,
+  };
+}
+
+function rememberSha(path, res) {
+  const etag = res.headers.get("etag");
+  const sha = etag?.replace(/^W\//, "").replaceAll('"', "");
+  if (sha) shaCache.set(path, sha);
+  return sha;
+}
+
 async function readJson(path, fallback) {
   try {
-    const meta = await head(path);
-    const res = await fetch(`${meta.url}?v=${Date.now()}`, { cache: "no-store" });
+    const res = await fetch(`${API}/${path}?ref=${BRANCH}`, {
+      headers: headers({ Accept: "application/vnd.github.raw+json" }),
+      cache: "no-store",
+    });
     if (!res.ok) return fallback;
+    rememberSha(path, res);
     return await res.json();
   } catch {
     return fallback;
   }
 }
 
-async function writeJson(path, value) {
-  await put(path, JSON.stringify(value), {
-    access: "public",
-    contentType: "application/json",
-    addRandomSuffix: false,
-    allowOverwrite: true,
-    cacheControlMaxAge: 60,
+async function freshSha(path) {
+  const res = await fetch(`${API}/${path}?ref=${BRANCH}`, {
+    method: "HEAD",
+    headers: headers({ Accept: "application/vnd.github.raw+json" }),
+    cache: "no-store",
+  });
+  if (res.status === 404) return undefined;
+  return res.ok ? rememberSha(path, res) : undefined;
+}
+
+async function putOnce(path, body, sha) {
+  return fetch(`${API}/${path}`, {
+    method: "PUT",
+    headers: headers({ Accept: "application/vnd.github+json" }),
+    body: JSON.stringify({
+      message: `data: ${path} ${new Date().toISOString()}`,
+      content: Buffer.from(body).toString("base64"),
+      branch: BRANCH,
+      ...(sha ? { sha } : {}),
+    }),
   });
 }
 
-export const readFeed = () => readJson(FEED_PATH, { updatedAt: null, items: [] });
-export const writeFeed = (feed) => writeJson(FEED_PATH, feed);
-export const readState = () => readJson(STATE_PATH, EMPTY_STATE);
-export const writeState = (state) => writeJson(STATE_PATH, state);
+async function writeJson(path, value) {
+  const body = JSON.stringify(value);
+  let sha = shaCache.get(path) ?? (await freshSha(path));
+  let res = await putOnce(path, body, sha);
+  if (res.status === 409 || res.status === 422) {
+    sha = await freshSha(path);
+    res = await putOnce(path, body, sha);
+  }
+  if (!res.ok) {
+    throw new Error(`github write ${path}: HTTP ${res.status} ${(await res.text()).slice(0, 200)}`);
+  }
+  const out = await res.json();
+  if (out?.content?.sha) shaCache.set(path, out.content.sha);
+}
+
+export const readFeed = () => readJson("live/feed.json", { updatedAt: null, items: [] });
+export const writeFeed = (feed) => writeJson("live/feed.json", feed);
+export const readState = () => readJson("live/state.json", EMPTY_STATE);
+export const writeState = (state) => writeJson("live/state.json", state);
