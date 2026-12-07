@@ -39,17 +39,18 @@ function rememberSha(path, res) {
 }
 
 async function readJson(path, fallback) {
-  try {
-    const res = await fetch(`${API}/${path}?ref=${BRANCH}`, {
-      headers: headers({ Accept: "application/vnd.github.raw+json" }),
-      cache: "no-store",
-    });
-    if (!res.ok) return fallback;
-    rememberSha(path, res);
-    return await res.json();
-  } catch {
-    return fallback;
-  }
+  const res = await fetch(`${API}/${path}?ref=${BRANCH}`, {
+    headers: headers({ Accept: "application/vnd.github.raw+json" }),
+    cache: "no-store",
+  });
+  // Only a true "file does not exist yet" falls back to the empty default.
+  // Any other failure throws, so a writer never rebuilds on top of nothing
+  // and wipes the data (which happened once on 2026-12-07 with a transient
+  // read error between a collect and an edit cycle).
+  if (res.status === 404) return fallback;
+  if (!res.ok) throw new Error(`github read ${path}: HTTP ${res.status}`);
+  rememberSha(path, res);
+  return await res.json();
 }
 
 async function freshSha(path) {
