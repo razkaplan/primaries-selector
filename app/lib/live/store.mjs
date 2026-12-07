@@ -22,6 +22,17 @@ export const EMPTY_STATE = {
 
 const shaCache = new Map();
 
+/** fetch with one retry for transient network failures (a kept-alive socket
+ * GitHub closed while a long claude call ran, a dropped connection). */
+async function ghFetch(url, opts) {
+  try {
+    return await fetch(url, opts);
+  } catch {
+    await new Promise((r) => setTimeout(r, 600));
+    return fetch(url, opts);
+  }
+}
+
 function headers(extra = {}) {
   const token = process.env.GITHUB_DATA_TOKEN;
   return {
@@ -39,7 +50,7 @@ function rememberSha(path, res) {
 }
 
 async function readJson(path, fallback) {
-  const res = await fetch(`${API}/${path}?ref=${BRANCH}`, {
+  const res = await ghFetch(`${API}/${path}?ref=${BRANCH}`, {
     headers: headers({ Accept: "application/vnd.github.raw+json" }),
     cache: "no-store",
   });
@@ -54,7 +65,7 @@ async function readJson(path, fallback) {
 }
 
 async function freshSha(path) {
-  const res = await fetch(`${API}/${path}?ref=${BRANCH}`, {
+  const res = await ghFetch(`${API}/${path}?ref=${BRANCH}`, {
     method: "HEAD",
     headers: headers({ Accept: "application/vnd.github.raw+json" }),
     cache: "no-store",
@@ -64,7 +75,7 @@ async function freshSha(path) {
 }
 
 async function putOnce(path, body, sha) {
-  return fetch(`${API}/${path}`, {
+  return ghFetch(`${API}/${path}`, {
     method: "PUT",
     headers: headers({ Accept: "application/vnd.github+json" }),
     body: JSON.stringify({
