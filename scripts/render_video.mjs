@@ -10,16 +10,18 @@
 //   node scripts/render_video.mjs http://localhost:3200 out.mp4 [/video/weekly]
 //   node scripts/render_video.mjs http://localhost:3200 out.mp4 "/video/campaign?d=6.1,12.4,..."
 //
-// Env: CHROMIUM (browser path), FFMPEG (ffmpeg binary), FPS (default 30).
+// Env: CHROMIUM (browser path), FFMPEG (ffmpeg binary), FPS (default 30),
+// VIEWPORT (WxH, default 1080x1920; the recap film renders at 1280x720).
 import { spawn } from "node:child_process";
 import { chromium } from "playwright-core";
 
 const [base = "http://localhost:3200", out = "video.mp4", route = "/video/weekly"] = process.argv.slice(2);
 const FPS = Number(process.env.FPS || 30);
 const ffmpegBin = process.env.FFMPEG || "ffmpeg";
+const [vw, vh] = (process.env.VIEWPORT || "1080x1920").split("x").map(Number);
 
 const browser = await chromium.launch({ executablePath: process.env.CHROMIUM || undefined });
-const page = await browser.newPage({ viewport: { width: 1080, height: 1920 } });
+const page = await browser.newPage({ viewport: { width: vw, height: vh } });
 await page.goto(`${base}${route}${route.includes("?") ? "&" : "?"}render=1`, { waitUntil: "networkidle" });
 await page.evaluate(() => document.fonts.ready);
 const duration = await page.evaluate(() => window.__duration);

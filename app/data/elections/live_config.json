@@ -1,0 +1,88 @@
+{
+  "active": true,
+  "cap": 800,
+  "lookback_days": 2,
+  "x_dataset_id": "gd_lwxkxvnf1cynvib9co",
+  "news_sources": [
+    {
+      "id": "ynet",
+      "name": "ynet",
+      "url": "https://www.ynet.co.il/Integration/StoryRss2.xml"
+    },
+    {
+      "id": "ynet-flash",
+      "name": "ynet מבזקים",
+      "url": "https://www.ynet.co.il/Integration/StoryRss1854.xml"
+    },
+    {
+      "id": "n12",
+      "name": "N12",
+      "url": "https://rcs.mako.co.il/rss/news-military.xml"
+    },
+    {
+      "id": "haaretz",
+      "name": "הארץ",
+      "url": "https://www.haaretz.co.il/srv/htz---all-articles"
+    },
+    {
+      "id": "srugim",
+      "name": "סרוגים",
+      "url": "https://www.srugim.co.il/feed"
+    },
+    {
+      "id": "kikar",
+      "name": "כיכר השבת",
+      "url": "https://www.kikar.co.il/feed"
+    },
+    {
+      "id": "maariv",
+      "name": "מעריב",
+      "url": "https://www.maariv.co.il/Rss/RssFeedsPolitiMedini"
+    }
+  ],
+  "keywords": [
+    "איזנקוט",
+    "אייזנקוט",
+    "נתניהו",
+    "בנט",
+    "לפיד",
+    "ליברמן",
+    "יאיר גולן",
+    "איימן עודה",
+    "מנסור עבאס",
+    "בן גביר",
+    "סמוטריץ",
+    "דרעי",
+    "גולדקנופף",
+    "גפני",
+    "הרצוג",
+    "קואליצי",
+    "המנדט",
+    "מו\"מ",
+    "משא ומתן",
+    "רוטציה",
+    "השבעה",
+    "הרכבת ממשלה",
+    "הרכבת הממשלה",
+    "הקמת ממשלה",
+    "הקמת הממשלה",
+    "ממשלת מיעוט",
+    "ממשלת אחדות",
+    "ממשלת 48",
+    "ממשלת 63",
+    "61 מנדטים",
+    "ביחד",
+    "הרשימה המשותפת",
+    "רע\"מ",
+    "יהדות התורה",
+    "ש\"ס",
+    "הציונות הדתית",
+    "ישראל ביתנו",
+    "הדמוקרטים",
+    "עוצמה יהודית",
+    "הליכוד",
+    "מתווה גיוס",
+    "פטור מגיוס",
+    "ארכה מהנשיא"
+  ]
+}

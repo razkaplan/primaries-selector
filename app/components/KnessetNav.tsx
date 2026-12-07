@@ -1,7 +1,8 @@
 import Link from "next/link";
 
 const TABS = [
-  { href: "/", label: "סקירה" },
+  { href: "/", label: "שידור חי" },
+  { href: "/overview", label: "סקירה" },
   { href: "/knesset/results", label: "תוצאות" },
   { href: "/knesset/lists", label: "רשימות" },
   { href: "/knesset/representation", label: "הרכב הכנסת" },

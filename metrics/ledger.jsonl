@@ -1,0 +1,7 @@
+{"at":"2026-12-03T15:14:30Z","actor":"claude-session","action":"brightdata.datasets.trigger","dataset":"x-posts","inputs":1,"records":6,"note":"pipeline validation, netanyahu profile"}
+{"at":"2026-12-03T15:14:30Z","actor":"claude-session","action":"brightdata.datasets.trigger","dataset":"x-profiles","inputs":12,"records":12,"note":"participant handle verification for live feed"}
+{"at":"2026-12-03T15:14:30Z","actor":"claude-session","action":"brightdata.datasets.trigger","dataset":"x-posts","inputs":12,"records":52,"note":"first live-feed collection cycle (scripts/live-run.mjs)"}
+{"at":"2026-12-03T15:14:30Z","actor":"live-collect","action":"schedule.created","cadence":"*/20min","note":"Vercel Schedule live-collect; ~36 x-posts triggers/day of 12 profiles each until stopped via scripts/live-toggle.mjs"}
+{"at":"2026-12-03T16:55:10Z","actor":"claude-session","action":"edge-tts.synthesize","segments":6,"seconds":72.3,"note":"Hebrew narration for /video/recap (he-IL-HilaNeural), free service"}
+{"at":"2026-12-03T17:00:37Z","actor":"claude-session","action":"video.render+post","frames":2345,"seconds":78,"note":"/video/recap rendered locally (playwright+ffmpeg), posted to x.com/raz_kaplan/status/2128534757189234757"}
+{"at":"2026-12-03T22:15:32Z","actor":"claude-session","action":"editorial.backfill","items":168,"kept":90,"dropped":78,"note":"manual high-quality editorial pass over the whole live feed; ongoing edits via launchd com.razkaplan.elections-editor (claude -p haiku, every 20min)"}

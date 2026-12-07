@@ -1,0 +1,122 @@
+[
+  {
+    "id": "gadi_eisenkot",
+    "handle": "gadi_eisenkot",
+    "name_he": "גדי איזנקוט",
+    "party_he": "ישר",
+    "role_he": "יו\"ר ישר, מחזיק המנדט להרכבת הממשלה",
+    "avatar": "https://pbs.twimg.com/profile_images/2119381304919674880/qbZ44X3K_200x200.jpg",
+    "followers": 61970,
+    "verified_at": "2026-12-03"
+  },
+  {
+    "id": "netanyahu",
+    "handle": "netanyahu",
+    "name_he": "בנימין נתניהו",
+    "party_he": "הליכוד",
+    "role_he": "ראש הממשלה בפועל ויו\"ר הליכוד",
+    "avatar": "https://pbs.twimg.com/profile_images/1854829603145367552/7kQKabMB_200x200.jpg",
+    "followers": 4485081,
+    "verified_at": "2026-12-03"
+  },
+  {
+    "id": "naftalibennett",
+    "handle": "naftalibennett",
+    "name_he": "נפתלי בנט",
+    "party_he": "ביחד",
+    "role_he": "יו\"ר ביחד",
+    "avatar": "https://pbs.twimg.com/profile_images/2119509290230620160/n2lvhW3X_200x200.jpg",
+    "followers": 687697,
+    "verified_at": "2026-12-03"
+  },
+  {
+    "id": "yairlapid",
+    "handle": "yairlapid",
+    "name_he": "יאיר לפיד",
+    "party_he": "ביחד",
+    "role_he": "מראשי ביחד",
+    "avatar": "https://pbs.twimg.com/profile_images/2120113778016612352/YKKmP3gg_200x200.jpg",
+    "followers": 532444,
+    "verified_at": "2026-12-03"
+  },
+  {
+    "id": "avigdorliberman",
+    "handle": "AvigdorLiberman",
+    "name_he": "אביגדור ליברמן",
+    "party_he": "ישראל ביתנו",
+    "role_he": "יו\"ר ישראל ביתנו",
+    "avatar": "https://pbs.twimg.com/profile_images/2119454667247677440/wJgnwCSl_200x200.jpg",
+    "followers": 248896,
+    "verified_at": "2026-12-03"
+  },
+  {
+    "id": "yairgolan1",
+    "handle": "YairGolan1",
+    "name_he": "יאיר גולן",
+    "party_he": "הדמוקרטים",
+    "role_he": "יו\"ר הדמוקרטים",
+    "avatar": "https://pbs.twimg.com/profile_images/2117993361982341121/gsG4GYJI_200x200.jpg",
+    "followers": 149935,
+    "verified_at": "2026-12-03"
+  },
+  {
+    "id": "ayodeh",
+    "handle": "AyOdeh",
+    "name_he": "איימן עודה",
+    "party_he": "הרשימה המשותפת",
+    "role_he": "יו\"ר הרשימה המשותפת",
+    "avatar": "https://pbs.twimg.com/profile_images/2103170577758371840/tUA-AgCY_200x200.jpg",
+    "followers": 135431,
+    "verified_at": "2026-12-03"
+  },
+  {
+    "id": "mnsorabbas",
+    "handle": "mnsorabbas",
+    "name_he": "מנסור עבאס",
+    "party_he": "רע\"מ",
+    "role_he": "יו\"ר רע\"מ",
+    "avatar": "https://pbs.twimg.com/profile_images/1132965830474571776/xAx-HuJ4_200x200.jpg",
+    "followers": 26648,
+    "verified_at": "2026-12-03"
+  },
+  {
+    "id": "itamarbengvir",
+    "handle": "itamarbengvir",
+    "name_he": "איתמר בן גביר",
+    "party_he": "עוצמה יהודית",
+    "role_he": "יו\"ר עוצמה יהודית",
+    "avatar": "https://pbs.twimg.com/profile_images/1650934365604421652/C6W6f07J_200x200.jpg",
+    "followers": 375254,
+    "verified_at": "2026-12-03"
+  },
+  {
+    "id": "bezalelsm",
+    "handle": "bezalelsm",
+    "name_he": "בצלאל סמוטריץ'",
+    "party_he": "הציונות הדתית",
+    "role_he": "יו\"ר הציונות הדתית",
+    "avatar": "https://pbs.twimg.com/profile_images/2120428102794805248/36a6pZ6r_200x200.jpg",
+    "followers": 350817,
+    "verified_at": "2026-12-03"
+  },
+  {
+    "id": "ariyederi",
+    "handle": "ariyederi",
+    "name_he": "אריה דרעי",
+    "party_he": "ש\"ס",
+    "role_he": "יו\"ר ש\"ס",
+    "avatar": "https://pbs.twimg.com/profile_images/1978793057119084544/_8Yblynd_200x200.jpg",
+    "followers": 154399,
+    "verified_at": "2026-12-03"
+  },
+  {
+    "id": "isaac_herzog",
+    "handle": "Isaac_Herzog",
+    "name_he": "יצחק הרצוג",
+    "party_he": null,
+    "role_he": "נשיא המדינה",
+    "avatar": "https://pbs.twimg.com/profile_images/719451220159655936/4R9B6SNp_200x200.jpg",
+    "followers": 234117,
+    "verified_at": "2026-12-03"
+  }
+]
